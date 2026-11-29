@@ -10,6 +10,7 @@ module BranchUnit
     input logic [31:0] pc,
     input logic predicted_taken,
     input logic [31:0] return_rs1, // CHECK_RETURN: rs1 that makes the predicted target correct
+    input logic return_imm_zero, // CHECK_RETURN: the JALR offset is zero
     output logic redirect,
     output logic [31:0] target,
     output logic misaligned,
@@ -47,9 +48,11 @@ module BranchUnit
         // already gated by misaligned
         redirect = (operation != BR_NONE) && !misaligned &&
             (actual_taken != predicted_taken ||
-             // RAS: a JALR is predicted taken only as a return. rs1 == target - imm
-             // is a plain operand equality (no adder on this path).
-             (CHECK_RETURN && operation == BR_JALR && predicted_taken && source_1 != return_rs1));
+             // RAS: a JALR is predicted taken only as a return. It is correct only
+             // with a zero offset and rs1 == target: a plain operand equality (no
+             // adder on this path).
+             (CHECK_RETURN && operation == BR_JALR && predicted_taken &&
+              (source_1 != return_rs1 || !return_imm_zero)));
     end
 
 endmodule

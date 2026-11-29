@@ -1,0 +1,1136 @@
+Copyright 1986-2022 Xilinx, Inc. All Rights Reserved. Copyright 2022-2025 Advanced Micro Devices, Inc. All Rights Reserved.
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+| Tool Version : Vivado v.2025.2 (win64) Build 6299465 Fri Nov 14 19:35:11 GMT 2025
+| Date         : Sat Nov 28 19:10:55 2026
+| Host         : JohnsComputer running 64-bit major release  (build 9200)
+| Command      : report_timing -delay_type min -max_paths 20 -path_type full_clock_expanded -file C:/Users/johnc/Downloads/Anvil-Core/Synthesis/Reports/deploy/worst_hold.rpt
+| Design       : ArtixTop
+| Device       : 7a50t-fgg484
+| Speed File   : -3  PRODUCTION 1.23 2018-06-13
+| Design State : Routed
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+Timing Report
+
+Slack (MET) :             0.066ns  (arrival time - required time)
+  Source:                 system/core/backend/lanes[1].integer_lane.lane/gen_div.divider/a_magnitude_reg[12]__0/C
+                            (rising edge-triggered cell FDRE clocked by clk_100_raw  {rise@0.000ns fall@5.000ns period=10.000ns})
+  Destination:            system/core/backend/lanes[1].integer_lane.lane/gen_div.divider/stage[0].registered_stage.dividend_reg[1][12]_srl2/D
+                            (rising edge-triggered cell SRL16E clocked by clk_100_raw  {rise@0.000ns fall@5.000ns period=10.000ns})
+  Path Group:             clk_100_raw
+  Path Type:              Hold (Min at Fast Process Corner)
+  Requirement:            0.000ns  (clk_100_raw rise@0.000ns - clk_100_raw rise@0.000ns)
+  Data Path Delay:        0.196ns  (logic 0.141ns (71.991%)  route 0.055ns (28.009%))
+  Logic Levels:           0  
+  Clock Path Skew:        0.013ns (DCD - SCD - CPR)
+    Destination Clock Delay (DCD):    2.375ns
+    Source Clock Delay      (SCD):    1.829ns
+    Clock Pessimism Removal (CPR):    0.533ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock clk_100_raw rise edge)
+                                                      0.000     0.000 r  
+    K4                                                0.000     0.000 r  clk_25 (IN)
+                         net (fo=0)                   0.000     0.000    clk_25
+    K4                   IBUF (Prop_ibuf_I_O)         0.269     0.269 r  clk_25_IBUF_inst/O
+                         net (fo=1, routed)           0.440     0.709    clk_25_IBUF
+    MMCME2_ADV_X1Y1      MMCME2_ADV (Prop_mmcme2_adv_CLKIN1_CLKOUT0)
+                                                      0.050     0.759 r  mmcm/CLKOUT0
+                         net (fo=1, routed)           0.486     1.245    clk_100_raw
+    BUFGCTRL_X0Y16       BUFG (Prop_bufg_I_O)         0.026     1.271 r  clock_buffer/O
+                         net (fo=8654, routed)        0.558     1.829    system/core/backend/lanes[1].integer_lane.lane/gen_div.divider/clk
+    SLICE_X35Y93         FDRE                                         r  system/core/backend/lanes[1].integer_lane.lane/gen_div.divider/a_magnitude_reg[12]__0/C
+  -------------------------------------------------------------------    -------------------
+    SLICE_X35Y93         FDRE (Prop_fdre_C_Q)         0.141     1.970 r  system/core/backend/lanes[1].integer_lane.lane/gen_div.divider/a_magnitude_reg[12]__0/Q
+                         net (fo=1, routed)           0.055     2.024    system/core/backend/lanes[1].integer_lane.lane/gen_div.divider/a_magnitude_reg[12]__0_n_0
+    SLICE_X34Y93         SRL16E                                       r  system/core/backend/lanes[1].integer_lane.lane/gen_div.divider/stage[0].registered_stage.dividend_reg[1][12]_srl2/D
+  -------------------------------------------------------------------    -------------------
+
+                         (clock clk_100_raw rise edge)
+                                                      0.000     0.000 r  
+    K4                                                0.000     0.000 r  clk_25 (IN)
+                         net (fo=0)                   0.000     0.000    clk_25
+    K4                   IBUF (Prop_ibuf_I_O)         0.457     0.457 r  clk_25_IBUF_inst/O
+                         net (fo=1, routed)           0.480     0.937    clk_25_IBUF
+    MMCME2_ADV_X1Y1      MMCME2_ADV (Prop_mmcme2_adv_CLKIN1_CLKOUT0)
+                                                      0.053     0.990 r  mmcm/CLKOUT0
+                         net (fo=1, routed)           0.530     1.520    clk_100_raw
+    BUFGCTRL_X0Y16       BUFG (Prop_bufg_I_O)         0.029     1.549 r  clock_buffer/O
+                         net (fo=8654, routed)        0.826     2.375    system/core/backend/lanes[1].integer_lane.lane/gen_div.divider/clk
+    SLICE_X34Y93         SRL16E                                       r  system/core/backend/lanes[1].integer_lane.lane/gen_div.divider/stage[0].registered_stage.dividend_reg[1][12]_srl2/CLK
+                         clock pessimism             -0.533     1.842    
+    SLICE_X34Y93         SRL16E (Hold_srl16e_CLK_D)
+                                                      0.117     1.959    system/core/backend/lanes[1].integer_lane.lane/gen_div.divider/stage[0].registered_stage.dividend_reg[1][12]_srl2
+  -------------------------------------------------------------------
+                         required time                         -1.959    
+                         arrival time                           2.024    
+  -------------------------------------------------------------------
+                         slack                                  0.066    
+
+Slack (MET) :             0.087ns  (arrival time - required time)
+  Source:                 system/core/frontend/fetch/queue/prediction_pc_reg[10]/C
+                            (rising edge-triggered cell FDRE clocked by clk_100_raw  {rise@0.000ns fall@5.000ns period=10.000ns})
+  Destination:            system/core/frontend/fetch/queue/btb_table.btb/key_reg_0_63_10_10/SP/I
+                            (rising edge-triggered cell RAMD64E clocked by clk_100_raw  {rise@0.000ns fall@5.000ns period=10.000ns})
+  Path Group:             clk_100_raw
+  Path Type:              Hold (Min at Fast Process Corner)
+  Requirement:            0.000ns  (clk_100_raw rise@0.000ns - clk_100_raw rise@0.000ns)
+  Data Path Delay:        0.266ns  (logic 0.141ns (53.033%)  route 0.125ns (46.967%))
+  Logic Levels:           0  
+  Clock Path Skew:        0.033ns (DCD - SCD - CPR)
+    Destination Clock Delay (DCD):    2.371ns
+    Source Clock Delay      (SCD):    1.826ns
+    Clock Pessimism Removal (CPR):    0.512ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock clk_100_raw rise edge)
+                                                      0.000     0.000 r  
+    K4                                                0.000     0.000 r  clk_25 (IN)
+                         net (fo=0)                   0.000     0.000    clk_25
+    K4                   IBUF (Prop_ibuf_I_O)         0.269     0.269 r  clk_25_IBUF_inst/O
+                         net (fo=1, routed)           0.440     0.709    clk_25_IBUF
+    MMCME2_ADV_X1Y1      MMCME2_ADV (Prop_mmcme2_adv_CLKIN1_CLKOUT0)
+                                                      0.050     0.759 r  mmcm/CLKOUT0
+                         net (fo=1, routed)           0.486     1.245    clk_100_raw
+    BUFGCTRL_X0Y16       BUFG (Prop_bufg_I_O)         0.026     1.271 r  clock_buffer/O
+                         net (fo=8654, routed)        0.556     1.826    system/core/frontend/fetch/queue/clk
+    SLICE_X33Y20         FDRE                                         r  system/core/frontend/fetch/queue/prediction_pc_reg[10]/C
+  -------------------------------------------------------------------    -------------------
+    SLICE_X33Y20         FDRE (Prop_fdre_C_Q)         0.141     1.967 r  system/core/frontend/fetch/queue/prediction_pc_reg[10]/Q
+                         net (fo=3, routed)           0.125     2.092    system/core/frontend/fetch/queue/btb_table.btb/key_reg_0_63_10_10/D
+    SLICE_X34Y19         RAMD64E                                      r  system/core/frontend/fetch/queue/btb_table.btb/key_reg_0_63_10_10/SP/I
+  -------------------------------------------------------------------    -------------------
+
+                         (clock clk_100_raw rise edge)
+                                                      0.000     0.000 r  
+    K4                                                0.000     0.000 r  clk_25 (IN)
+                         net (fo=0)                   0.000     0.000    clk_25
+    K4                   IBUF (Prop_ibuf_I_O)         0.457     0.457 r  clk_25_IBUF_inst/O
+                         net (fo=1, routed)           0.480     0.937    clk_25_IBUF
+    MMCME2_ADV_X1Y1      MMCME2_ADV (Prop_mmcme2_adv_CLKIN1_CLKOUT0)
+                                                      0.053     0.990 r  mmcm/CLKOUT0
+                         net (fo=1, routed)           0.530     1.520    clk_100_raw
+    BUFGCTRL_X0Y16       BUFG (Prop_bufg_I_O)         0.029     1.549 r  clock_buffer/O
+                         net (fo=8654, routed)        0.823     2.371    system/core/frontend/fetch/queue/btb_table.btb/key_reg_0_63_10_10/WCLK
+    SLICE_X34Y19         RAMD64E                                      r  system/core/frontend/fetch/queue/btb_table.btb/key_reg_0_63_10_10/SP/CLK
+                         clock pessimism             -0.512     1.859    
+    SLICE_X34Y19         RAMD64E (Hold_ramd64e_CLK_I)
+                                                      0.146     2.005    system/core/frontend/fetch/queue/btb_table.btb/key_reg_0_63_10_10/SP
+  -------------------------------------------------------------------
+                         required time                         -2.005    
+                         arrival time                           2.092    
+  -------------------------------------------------------------------
+                         slack                                  0.087    
+
+Slack (MET) :             0.089ns  (arrival time - required time)
+  Source:                 system/core/frontend/fetch/queue/prediction_pc_reg[13]/C
+                            (rising edge-triggered cell FDRE clocked by clk_100_raw  {rise@0.000ns fall@5.000ns period=10.000ns})
+  Destination:            system/core/frontend/fetch/queue/btb_table.btb/key_reg_0_63_13_13/SP/I
+                            (rising edge-triggered cell RAMD64E clocked by clk_100_raw  {rise@0.000ns fall@5.000ns period=10.000ns})
+  Path Group:             clk_100_raw
+  Path Type:              Hold (Min at Fast Process Corner)
+  Requirement:            0.000ns  (clk_100_raw rise@0.000ns - clk_100_raw rise@0.000ns)
+  Data Path Delay:        0.265ns  (logic 0.141ns (53.143%)  route 0.124ns (46.857%))
+  Logic Levels:           0  
+  Clock Path Skew:        0.032ns (DCD - SCD - CPR)
+    Destination Clock Delay (DCD):    2.369ns
+    Source Clock Delay      (SCD):    1.825ns
+    Clock Pessimism Removal (CPR):    0.512ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock clk_100_raw rise edge)
+                                                      0.000     0.000 r  
+    K4                                                0.000     0.000 r  clk_25 (IN)
+                         net (fo=0)                   0.000     0.000    clk_25
+    K4                   IBUF (Prop_ibuf_I_O)         0.269     0.269 r  clk_25_IBUF_inst/O
+                         net (fo=1, routed)           0.440     0.709    clk_25_IBUF
+    MMCME2_ADV_X1Y1      MMCME2_ADV (Prop_mmcme2_adv_CLKIN1_CLKOUT0)
+                                                      0.050     0.759 r  mmcm/CLKOUT0
+                         net (fo=1, routed)           0.486     1.245    clk_100_raw
+    BUFGCTRL_X0Y16       BUFG (Prop_bufg_I_O)         0.026     1.271 r  clock_buffer/O
+                         net (fo=8654, routed)        0.555     1.825    system/core/frontend/fetch/queue/clk
+    SLICE_X32Y22         FDRE                                         r  system/core/frontend/fetch/queue/prediction_pc_reg[13]/C
+  -------------------------------------------------------------------    -------------------
+    SLICE_X32Y22         FDRE (Prop_fdre_C_Q)         0.141     1.966 r  system/core/frontend/fetch/queue/prediction_pc_reg[13]/Q
+                         net (fo=3, routed)           0.124     2.091    system/core/frontend/fetch/queue/btb_table.btb/key_reg_0_63_13_13/D
+    SLICE_X34Y21         RAMD64E                                      r  system/core/frontend/fetch/queue/btb_table.btb/key_reg_0_63_13_13/SP/I
+  -------------------------------------------------------------------    -------------------
+
+                         (clock clk_100_raw rise edge)
+                                                      0.000     0.000 r  
+    K4                                                0.000     0.000 r  clk_25 (IN)
+                         net (fo=0)                   0.000     0.000    clk_25
+    K4                   IBUF (Prop_ibuf_I_O)         0.457     0.457 r  clk_25_IBUF_inst/O
+                         net (fo=1, routed)           0.480     0.937    clk_25_IBUF
+    MMCME2_ADV_X1Y1      MMCME2_ADV (Prop_mmcme2_adv_CLKIN1_CLKOUT0)
+                                                      0.053     0.990 r  mmcm/CLKOUT0
+                         net (fo=1, routed)           0.530     1.520    clk_100_raw
+    BUFGCTRL_X0Y16       BUFG (Prop_bufg_I_O)         0.029     1.549 r  clock_buffer/O
+                         net (fo=8654, routed)        0.821     2.369    system/core/frontend/fetch/queue/btb_table.btb/key_reg_0_63_13_13/WCLK
+    SLICE_X34Y21         RAMD64E                                      r  system/core/frontend/fetch/queue/btb_table.btb/key_reg_0_63_13_13/SP/CLK
+                         clock pessimism             -0.512     1.857    
+    SLICE_X34Y21         RAMD64E (Hold_ramd64e_CLK_I)
+                                                      0.144     2.001    system/core/frontend/fetch/queue/btb_table.btb/key_reg_0_63_13_13/SP
+  -------------------------------------------------------------------
+                         required time                         -2.001    
+                         arrival time                           2.091    
+  -------------------------------------------------------------------
+                         slack                                  0.089    
+
+Slack (MET) :             0.090ns  (arrival time - required time)
+  Source:                 system/core/frontend/fetch/queue/prediction_pc_reg[14]/C
+                            (rising edge-triggered cell FDRE clocked by clk_100_raw  {rise@0.000ns fall@5.000ns period=10.000ns})
+  Destination:            system/core/frontend/fetch/queue/btb_table.btb/key_reg_0_63_14_14/SP/I
+                            (rising edge-triggered cell RAMD64E clocked by clk_100_raw  {rise@0.000ns fall@5.000ns period=10.000ns})
+  Path Group:             clk_100_raw
+  Path Type:              Hold (Min at Fast Process Corner)
+  Requirement:            0.000ns  (clk_100_raw rise@0.000ns - clk_100_raw rise@0.000ns)
+  Data Path Delay:        0.267ns  (logic 0.141ns (52.899%)  route 0.126ns (47.101%))
+  Logic Levels:           0  
+  Clock Path Skew:        0.031ns (DCD - SCD - CPR)
+    Destination Clock Delay (DCD):    2.369ns
+    Source Clock Delay      (SCD):    1.826ns
+    Clock Pessimism Removal (CPR):    0.512ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock clk_100_raw rise edge)
+                                                      0.000     0.000 r  
+    K4                                                0.000     0.000 r  clk_25 (IN)
+                         net (fo=0)                   0.000     0.000    clk_25
+    K4                   IBUF (Prop_ibuf_I_O)         0.269     0.269 r  clk_25_IBUF_inst/O
+                         net (fo=1, routed)           0.440     0.709    clk_25_IBUF
+    MMCME2_ADV_X1Y1      MMCME2_ADV (Prop_mmcme2_adv_CLKIN1_CLKOUT0)
+                                                      0.050     0.759 r  mmcm/CLKOUT0
+                         net (fo=1, routed)           0.486     1.245    clk_100_raw
+    BUFGCTRL_X0Y16       BUFG (Prop_bufg_I_O)         0.026     1.271 r  clock_buffer/O
+                         net (fo=8654, routed)        0.556     1.826    system/core/frontend/fetch/queue/clk
+    SLICE_X33Y20         FDRE                                         r  system/core/frontend/fetch/queue/prediction_pc_reg[14]/C
+  -------------------------------------------------------------------    -------------------
+    SLICE_X33Y20         FDRE (Prop_fdre_C_Q)         0.141     1.967 r  system/core/frontend/fetch/queue/prediction_pc_reg[14]/Q
+                         net (fo=3, routed)           0.126     2.093    system/core/frontend/fetch/queue/btb_table.btb/key_reg_0_63_14_14/D
+    SLICE_X34Y21         RAMD64E                                      r  system/core/frontend/fetch/queue/btb_table.btb/key_reg_0_63_14_14/SP/I
+  -------------------------------------------------------------------    -------------------
+
+                         (clock clk_100_raw rise edge)
+                                                      0.000     0.000 r  
+    K4                                                0.000     0.000 r  clk_25 (IN)
+                         net (fo=0)                   0.000     0.000    clk_25
+    K4                   IBUF (Prop_ibuf_I_O)         0.457     0.457 r  clk_25_IBUF_inst/O
+                         net (fo=1, routed)           0.480     0.937    clk_25_IBUF
+    MMCME2_ADV_X1Y1      MMCME2_ADV (Prop_mmcme2_adv_CLKIN1_CLKOUT0)
+                                                      0.053     0.990 r  mmcm/CLKOUT0
+                         net (fo=1, routed)           0.530     1.520    clk_100_raw
+    BUFGCTRL_X0Y16       BUFG (Prop_bufg_I_O)         0.029     1.549 r  clock_buffer/O
+                         net (fo=8654, routed)        0.821     2.369    system/core/frontend/fetch/queue/btb_table.btb/key_reg_0_63_14_14/WCLK
+    SLICE_X34Y21         RAMD64E                                      r  system/core/frontend/fetch/queue/btb_table.btb/key_reg_0_63_14_14/SP/CLK
+                         clock pessimism             -0.512     1.857    
+    SLICE_X34Y21         RAMD64E (Hold_ramd64e_CLK_I)
+                                                      0.146     2.003    system/core/frontend/fetch/queue/btb_table.btb/key_reg_0_63_14_14/SP
+  -------------------------------------------------------------------
+                         required time                         -2.003    
+                         arrival time                           2.093    
+  -------------------------------------------------------------------
+                         slack                                  0.090    
+
+Slack (MET) :             0.092ns  (arrival time - required time)
+  Source:                 system/core/backend/lanes[0].serial_lane.lane/operand_reg[1][23]/C
+                            (rising edge-triggered cell FDRE clocked by clk_100_raw  {rise@0.000ns fall@5.000ns period=10.000ns})
+  Destination:            system/core/backend/lanes[0].serial_lane.lane/operand_reg[3][23]_srl2/D
+                            (rising edge-triggered cell SRL16E clocked by clk_100_raw  {rise@0.000ns fall@5.000ns period=10.000ns})
+  Path Group:             clk_100_raw
+  Path Type:              Hold (Min at Fast Process Corner)
+  Requirement:            0.000ns  (clk_100_raw rise@0.000ns - clk_100_raw rise@0.000ns)
+  Data Path Delay:        0.311ns  (logic 0.141ns (45.265%)  route 0.170ns (54.735%))
+  Logic Levels:           0  
+  Clock Path Skew:        0.036ns (DCD - SCD - CPR)
+    Destination Clock Delay (DCD):    2.373ns
+    Source Clock Delay      (SCD):    1.826ns
+    Clock Pessimism Removal (CPR):    0.511ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock clk_100_raw rise edge)
+                                                      0.000     0.000 r  
+    K4                                                0.000     0.000 r  clk_25 (IN)
+                         net (fo=0)                   0.000     0.000    clk_25
+    K4                   IBUF (Prop_ibuf_I_O)         0.269     0.269 r  clk_25_IBUF_inst/O
+                         net (fo=1, routed)           0.440     0.709    clk_25_IBUF
+    MMCME2_ADV_X1Y1      MMCME2_ADV (Prop_mmcme2_adv_CLKIN1_CLKOUT0)
+                                                      0.050     0.759 r  mmcm/CLKOUT0
+                         net (fo=1, routed)           0.486     1.245    clk_100_raw
+    BUFGCTRL_X0Y16       BUFG (Prop_bufg_I_O)         0.026     1.271 r  clock_buffer/O
+                         net (fo=8654, routed)        0.555     1.826    system/core/backend/lanes[0].serial_lane.lane/clk
+    SLICE_X11Y68         FDRE                                         r  system/core/backend/lanes[0].serial_lane.lane/operand_reg[1][23]/C
+  -------------------------------------------------------------------    -------------------
+    SLICE_X11Y68         FDRE (Prop_fdre_C_Q)         0.141     1.967 r  system/core/backend/lanes[0].serial_lane.lane/operand_reg[1][23]/Q
+                         net (fo=1, routed)           0.170     2.137    system/core/backend/lanes[0].serial_lane.lane/operand_reg[1]_32[23]
+    SLICE_X8Y66          SRL16E                                       r  system/core/backend/lanes[0].serial_lane.lane/operand_reg[3][23]_srl2/D
+  -------------------------------------------------------------------    -------------------
+
+                         (clock clk_100_raw rise edge)
+                                                      0.000     0.000 r  
+    K4                                                0.000     0.000 r  clk_25 (IN)
+                         net (fo=0)                   0.000     0.000    clk_25
+    K4                   IBUF (Prop_ibuf_I_O)         0.457     0.457 r  clk_25_IBUF_inst/O
+                         net (fo=1, routed)           0.480     0.937    clk_25_IBUF
+    MMCME2_ADV_X1Y1      MMCME2_ADV (Prop_mmcme2_adv_CLKIN1_CLKOUT0)
+                                                      0.053     0.990 r  mmcm/CLKOUT0
+                         net (fo=1, routed)           0.530     1.520    clk_100_raw
+    BUFGCTRL_X0Y16       BUFG (Prop_bufg_I_O)         0.029     1.549 r  clock_buffer/O
+                         net (fo=8654, routed)        0.825     2.373    system/core/backend/lanes[0].serial_lane.lane/clk
+    SLICE_X8Y66          SRL16E                                       r  system/core/backend/lanes[0].serial_lane.lane/operand_reg[3][23]_srl2/CLK
+                         clock pessimism             -0.511     1.862    
+    SLICE_X8Y66          SRL16E (Hold_srl16e_CLK_D)
+                                                      0.183     2.045    system/core/backend/lanes[0].serial_lane.lane/operand_reg[3][23]_srl2
+  -------------------------------------------------------------------
+                         required time                         -2.045    
+                         arrival time                           2.137    
+  -------------------------------------------------------------------
+                         slack                                  0.092    
+
+Slack (MET) :             0.105ns  (arrival time - required time)
+  Source:                 system/core/frontend/fetch/queue/fetch_staging_reg_reg[22]/C
+                            (rising edge-triggered cell FDRE clocked by clk_100_raw  {rise@0.000ns fall@5.000ns period=10.000ns})
+  Destination:            system/core/frontend/fetch/queue/prediction_capability_reg[1][3]/D
+                            (rising edge-triggered cell FDRE clocked by clk_100_raw  {rise@0.000ns fall@5.000ns period=10.000ns})
+  Path Group:             clk_100_raw
+  Path Type:              Hold (Min at Fast Process Corner)
+  Requirement:            0.000ns  (clk_100_raw rise@0.000ns - clk_100_raw rise@0.000ns)
+  Data Path Delay:        0.491ns  (logic 0.209ns (42.605%)  route 0.282ns (57.395%))
+  Logic Levels:           1  (LUT6=1)
+  Clock Path Skew:        0.265ns (DCD - SCD - CPR)
+    Destination Clock Delay (DCD):    2.381ns
+    Source Clock Delay      (SCD):    1.833ns
+    Clock Pessimism Removal (CPR):    0.283ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock clk_100_raw rise edge)
+                                                      0.000     0.000 r  
+    K4                                                0.000     0.000 r  clk_25 (IN)
+                         net (fo=0)                   0.000     0.000    clk_25
+    K4                   IBUF (Prop_ibuf_I_O)         0.269     0.269 r  clk_25_IBUF_inst/O
+                         net (fo=1, routed)           0.440     0.709    clk_25_IBUF
+    MMCME2_ADV_X1Y1      MMCME2_ADV (Prop_mmcme2_adv_CLKIN1_CLKOUT0)
+                                                      0.050     0.759 r  mmcm/CLKOUT0
+                         net (fo=1, routed)           0.486     1.245    clk_100_raw
+    BUFGCTRL_X0Y16       BUFG (Prop_bufg_I_O)         0.026     1.271 r  clock_buffer/O
+                         net (fo=8654, routed)        0.563     1.833    system/core/frontend/fetch/queue/clk
+    SLICE_X34Y9          FDRE                                         r  system/core/frontend/fetch/queue/fetch_staging_reg_reg[22]/C
+  -------------------------------------------------------------------    -------------------
+    SLICE_X34Y9          FDRE (Prop_fdre_C_Q)         0.164     1.997 r  system/core/frontend/fetch/queue/fetch_staging_reg_reg[22]/Q
+                         net (fo=21, routed)          0.282     2.279    system/core/frontend/fetch/queue/fetch_staging_reg_reg[63]_0[11]
+    SLICE_X38Y9          LUT6 (Prop_lut6_I4_O)        0.045     2.324 r  system/core/frontend/fetch/queue/prediction_capability[1][3]_i_1/O
+                         net (fo=1, routed)           0.000     2.324    system/core/frontend/fetch/queue/packet_capability[1]_238[3]
+    SLICE_X38Y9          FDRE                                         r  system/core/frontend/fetch/queue/prediction_capability_reg[1][3]/D
+  -------------------------------------------------------------------    -------------------
+
+                         (clock clk_100_raw rise edge)
+                                                      0.000     0.000 r  
+    K4                                                0.000     0.000 r  clk_25 (IN)
+                         net (fo=0)                   0.000     0.000    clk_25
+    K4                   IBUF (Prop_ibuf_I_O)         0.457     0.457 r  clk_25_IBUF_inst/O
+                         net (fo=1, routed)           0.480     0.937    clk_25_IBUF
+    MMCME2_ADV_X1Y1      MMCME2_ADV (Prop_mmcme2_adv_CLKIN1_CLKOUT0)
+                                                      0.053     0.990 r  mmcm/CLKOUT0
+                         net (fo=1, routed)           0.530     1.520    clk_100_raw
+    BUFGCTRL_X0Y16       BUFG (Prop_bufg_I_O)         0.029     1.549 r  clock_buffer/O
+                         net (fo=8654, routed)        0.833     2.381    system/core/frontend/fetch/queue/clk
+    SLICE_X38Y9          FDRE                                         r  system/core/frontend/fetch/queue/prediction_capability_reg[1][3]/C
+                         clock pessimism             -0.283     2.098    
+    SLICE_X38Y9          FDRE (Hold_fdre_C_D)         0.121     2.219    system/core/frontend/fetch/queue/prediction_capability_reg[1][3]
+  -------------------------------------------------------------------
+                         required time                         -2.219    
+                         arrival time                           2.324    
+  -------------------------------------------------------------------
+                         slack                                  0.105    
+
+Slack (MET) :             0.108ns  (arrival time - required time)
+  Source:                 system/core/frontend/dispatch/decode_stage/fifo_slots[1].packets_out_reg[1][bru][pht_index][0]/C
+                            (rising edge-triggered cell FDRE clocked by clk_100_raw  {rise@0.000ns fall@5.000ns period=10.000ns})
+  Destination:            system/core/frontend/dispatch/decode_stage/fifo_slots[0].packets_out_reg[0][bru][pht_index][0]/D
+                            (rising edge-triggered cell FDRE clocked by clk_100_raw  {rise@0.000ns fall@5.000ns period=10.000ns})
+  Path Group:             clk_100_raw
+  Path Type:              Hold (Min at Fast Process Corner)
+  Requirement:            0.000ns  (clk_100_raw rise@0.000ns - clk_100_raw rise@0.000ns)
+  Data Path Delay:        0.462ns  (logic 0.186ns (40.258%)  route 0.276ns (59.742%))
+  Logic Levels:           1  (LUT3=1)
+  Clock Path Skew:        0.263ns (DCD - SCD - CPR)
+    Destination Clock Delay (DCD):    2.379ns
+    Source Clock Delay      (SCD):    1.833ns
+    Clock Pessimism Removal (CPR):    0.283ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock clk_100_raw rise edge)
+                                                      0.000     0.000 r  
+    K4                                                0.000     0.000 r  clk_25 (IN)
+                         net (fo=0)                   0.000     0.000    clk_25
+    K4                   IBUF (Prop_ibuf_I_O)         0.269     0.269 r  clk_25_IBUF_inst/O
+                         net (fo=1, routed)           0.440     0.709    clk_25_IBUF
+    MMCME2_ADV_X1Y1      MMCME2_ADV (Prop_mmcme2_adv_CLKIN1_CLKOUT0)
+                                                      0.050     0.759 r  mmcm/CLKOUT0
+                         net (fo=1, routed)           0.486     1.245    clk_100_raw
+    BUFGCTRL_X0Y16       BUFG (Prop_bufg_I_O)         0.026     1.271 r  clock_buffer/O
+                         net (fo=8654, routed)        0.563     1.833    system/core/frontend/dispatch/decode_stage/clk
+    SLICE_X39Y38         FDRE                                         r  system/core/frontend/dispatch/decode_stage/fifo_slots[1].packets_out_reg[1][bru][pht_index][0]/C
+  -------------------------------------------------------------------    -------------------
+    SLICE_X39Y38         FDRE (Prop_fdre_C_Q)         0.141     1.974 r  system/core/frontend/dispatch/decode_stage/fifo_slots[1].packets_out_reg[1][bru][pht_index][0]/Q
+                         net (fo=3, routed)           0.276     2.250    system/core/frontend/dispatch/decode_stage/packets_out[1][bru][pht_index][0]
+    SLICE_X35Y38         LUT3 (Prop_lut3_I0_O)        0.045     2.295 r  system/core/frontend/dispatch/decode_stage/fifo_slots[0].packets_out[0][bru][pht_index][0]_i_1/O
+                         net (fo=1, routed)           0.000     2.295    system/core/frontend/dispatch/decode_stage/fifo_slots[0].selected_packet[packet][bru][pht_index][0]
+    SLICE_X35Y38         FDRE                                         r  system/core/frontend/dispatch/decode_stage/fifo_slots[0].packets_out_reg[0][bru][pht_index][0]/D
+  -------------------------------------------------------------------    -------------------
+
+                         (clock clk_100_raw rise edge)
+                                                      0.000     0.000 r  
+    K4                                                0.000     0.000 r  clk_25 (IN)
+                         net (fo=0)                   0.000     0.000    clk_25
+    K4                   IBUF (Prop_ibuf_I_O)         0.457     0.457 r  clk_25_IBUF_inst/O
+                         net (fo=1, routed)           0.480     0.937    clk_25_IBUF
+    MMCME2_ADV_X1Y1      MMCME2_ADV (Prop_mmcme2_adv_CLKIN1_CLKOUT0)
+                                                      0.053     0.990 r  mmcm/CLKOUT0
+                         net (fo=1, routed)           0.530     1.520    clk_100_raw
+    BUFGCTRL_X0Y16       BUFG (Prop_bufg_I_O)         0.029     1.549 r  clock_buffer/O
+                         net (fo=8654, routed)        0.831     2.379    system/core/frontend/dispatch/decode_stage/clk
+    SLICE_X35Y38         FDRE                                         r  system/core/frontend/dispatch/decode_stage/fifo_slots[0].packets_out_reg[0][bru][pht_index][0]/C
+                         clock pessimism             -0.283     2.096    
+    SLICE_X35Y38         FDRE (Hold_fdre_C_D)         0.091     2.187    system/core/frontend/dispatch/decode_stage/fifo_slots[0].packets_out_reg[0][bru][pht_index][0]
+  -------------------------------------------------------------------
+                         required time                         -2.187    
+                         arrival time                           2.295    
+  -------------------------------------------------------------------
+                         slack                                  0.108    
+
+Slack (MET) :             0.109ns  (arrival time - required time)
+  Source:                 system/core/backend/lanes[2].integer_lane.lane/data_payload_reg[3][18]/C
+                            (rising edge-triggered cell FDRE clocked by clk_100_raw  {rise@0.000ns fall@5.000ns period=10.000ns})
+  Destination:            system/core/backend/lanes[2].integer_lane.lane/data_payload_reg[4][18]/D
+                            (rising edge-triggered cell FDRE clocked by clk_100_raw  {rise@0.000ns fall@5.000ns period=10.000ns})
+  Path Group:             clk_100_raw
+  Path Type:              Hold (Min at Fast Process Corner)
+  Requirement:            0.000ns  (clk_100_raw rise@0.000ns - clk_100_raw rise@0.000ns)
+  Data Path Delay:        0.441ns  (logic 0.141ns (31.947%)  route 0.300ns (68.053%))
+  Logic Levels:           0  
+  Clock Path Skew:        0.258ns (DCD - SCD - CPR)
+    Destination Clock Delay (DCD):    2.360ns
+    Source Clock Delay      (SCD):    1.820ns
+    Clock Pessimism Removal (CPR):    0.283ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock clk_100_raw rise edge)
+                                                      0.000     0.000 r  
+    K4                                                0.000     0.000 r  clk_25 (IN)
+                         net (fo=0)                   0.000     0.000    clk_25
+    K4                   IBUF (Prop_ibuf_I_O)         0.269     0.269 r  clk_25_IBUF_inst/O
+                         net (fo=1, routed)           0.440     0.709    clk_25_IBUF
+    MMCME2_ADV_X1Y1      MMCME2_ADV (Prop_mmcme2_adv_CLKIN1_CLKOUT0)
+                                                      0.050     0.759 r  mmcm/CLKOUT0
+                         net (fo=1, routed)           0.486     1.245    clk_100_raw
+    BUFGCTRL_X0Y16       BUFG (Prop_bufg_I_O)         0.026     1.271 r  clock_buffer/O
+                         net (fo=8654, routed)        0.549     1.820    system/core/backend/lanes[2].integer_lane.lane/clk
+    SLICE_X32Y78         FDRE                                         r  system/core/backend/lanes[2].integer_lane.lane/data_payload_reg[3][18]/C
+  -------------------------------------------------------------------    -------------------
+    SLICE_X32Y78         FDRE (Prop_fdre_C_Q)         0.141     1.961 r  system/core/backend/lanes[2].integer_lane.lane/data_payload_reg[3][18]/Q
+                         net (fo=7, routed)           0.300     2.261    system/core/backend/lanes[2].integer_lane.lane/data_payload_reg[3][31]_1[3]
+    SLICE_X37Y75         FDRE                                         r  system/core/backend/lanes[2].integer_lane.lane/data_payload_reg[4][18]/D
+  -------------------------------------------------------------------    -------------------
+
+                         (clock clk_100_raw rise edge)
+                                                      0.000     0.000 r  
+    K4                                                0.000     0.000 r  clk_25 (IN)
+                         net (fo=0)                   0.000     0.000    clk_25
+    K4                   IBUF (Prop_ibuf_I_O)         0.457     0.457 r  clk_25_IBUF_inst/O
+                         net (fo=1, routed)           0.480     0.937    clk_25_IBUF
+    MMCME2_ADV_X1Y1      MMCME2_ADV (Prop_mmcme2_adv_CLKIN1_CLKOUT0)
+                                                      0.053     0.990 r  mmcm/CLKOUT0
+                         net (fo=1, routed)           0.530     1.520    clk_100_raw
+    BUFGCTRL_X0Y16       BUFG (Prop_bufg_I_O)         0.029     1.549 r  clock_buffer/O
+                         net (fo=8654, routed)        0.811     2.360    system/core/backend/lanes[2].integer_lane.lane/clk
+    SLICE_X37Y75         FDRE                                         r  system/core/backend/lanes[2].integer_lane.lane/data_payload_reg[4][18]/C
+                         clock pessimism             -0.283     2.077    
+    SLICE_X37Y75         FDRE (Hold_fdre_C_D)         0.075     2.152    system/core/backend/lanes[2].integer_lane.lane/data_payload_reg[4][18]
+  -------------------------------------------------------------------
+                         required time                         -2.152    
+                         arrival time                           2.261    
+  -------------------------------------------------------------------
+                         slack                                  0.109    
+
+Slack (MET) :             0.110ns  (arrival time - required time)
+  Source:                 system/core/frontend/lane_inputs[2].decoder_packet_reg[2][common][pc][3]/C
+                            (rising edge-triggered cell FDRE clocked by clk_100_raw  {rise@0.000ns fall@5.000ns period=10.000ns})
+  Destination:            system/core/backend/lanes[2].integer_lane.lane/decoder_payload_reg[1][common][pc][3]/D
+                            (rising edge-triggered cell FDRE clocked by clk_100_raw  {rise@0.000ns fall@5.000ns period=10.000ns})
+  Path Group:             clk_100_raw
+  Path Type:              Hold (Min at Fast Process Corner)
+  Requirement:            0.000ns  (clk_100_raw rise@0.000ns - clk_100_raw rise@0.000ns)
+  Data Path Delay:        0.430ns  (logic 0.141ns (32.782%)  route 0.289ns (67.218%))
+  Logic Levels:           0  
+  Clock Path Skew:        0.263ns (DCD - SCD - CPR)
+    Destination Clock Delay (DCD):    2.377ns
+    Source Clock Delay      (SCD):    1.836ns
+    Clock Pessimism Removal (CPR):    0.278ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock clk_100_raw rise edge)
+                                                      0.000     0.000 r  
+    K4                                                0.000     0.000 r  clk_25 (IN)
+                         net (fo=0)                   0.000     0.000    clk_25
+    K4                   IBUF (Prop_ibuf_I_O)         0.269     0.269 r  clk_25_IBUF_inst/O
+                         net (fo=1, routed)           0.440     0.709    clk_25_IBUF
+    MMCME2_ADV_X1Y1      MMCME2_ADV (Prop_mmcme2_adv_CLKIN1_CLKOUT0)
+                                                      0.050     0.759 r  mmcm/CLKOUT0
+                         net (fo=1, routed)           0.486     1.245    clk_100_raw
+    BUFGCTRL_X0Y16       BUFG (Prop_bufg_I_O)         0.026     1.271 r  clock_buffer/O
+                         net (fo=8654, routed)        0.566     1.836    system/core/frontend/clk
+    SLICE_X36Y47         FDRE                                         r  system/core/frontend/lane_inputs[2].decoder_packet_reg[2][common][pc][3]/C
+  -------------------------------------------------------------------    -------------------
+    SLICE_X36Y47         FDRE (Prop_fdre_C_Q)         0.141     1.977 r  system/core/frontend/lane_inputs[2].decoder_packet_reg[2][common][pc][3]/Q
+                         net (fo=2, routed)           0.289     2.267    system/core/backend/lanes[2].integer_lane.lane/decoder_payload_reg[1][common][pc][15]_0[3]
+    SLICE_X36Y51         FDRE                                         r  system/core/backend/lanes[2].integer_lane.lane/decoder_payload_reg[1][common][pc][3]/D
+  -------------------------------------------------------------------    -------------------
+
+                         (clock clk_100_raw rise edge)
+                                                      0.000     0.000 r  
+    K4                                                0.000     0.000 r  clk_25 (IN)
+                         net (fo=0)                   0.000     0.000    clk_25
+    K4                   IBUF (Prop_ibuf_I_O)         0.457     0.457 r  clk_25_IBUF_inst/O
+                         net (fo=1, routed)           0.480     0.937    clk_25_IBUF
+    MMCME2_ADV_X1Y1      MMCME2_ADV (Prop_mmcme2_adv_CLKIN1_CLKOUT0)
+                                                      0.053     0.990 r  mmcm/CLKOUT0
+                         net (fo=1, routed)           0.530     1.520    clk_100_raw
+    BUFGCTRL_X0Y16       BUFG (Prop_bufg_I_O)         0.029     1.549 r  clock_buffer/O
+                         net (fo=8654, routed)        0.828     2.377    system/core/backend/lanes[2].integer_lane.lane/clk
+    SLICE_X36Y51         FDRE                                         r  system/core/backend/lanes[2].integer_lane.lane/decoder_payload_reg[1][common][pc][3]/C
+                         clock pessimism             -0.278     2.099    
+    SLICE_X36Y51         FDRE (Hold_fdre_C_D)         0.057     2.156    system/core/backend/lanes[2].integer_lane.lane/decoder_payload_reg[1][common][pc][3]
+  -------------------------------------------------------------------
+                         required time                         -2.156    
+                         arrival time                           2.267    
+  -------------------------------------------------------------------
+                         slack                                  0.110    
+
+Slack (MET) :             0.110ns  (arrival time - required time)
+  Source:                 system/core/backend/lanes[1].integer_lane.lane/decoder_payload_reg[2][common][trap_type][0]/C
+                            (rising edge-triggered cell FDRE clocked by clk_100_raw  {rise@0.000ns fall@5.000ns period=10.000ns})
+  Destination:            system/core/backend/lanes[1].integer_lane.lane/decoder_payload_reg[3][common][trap_type][0]/D
+                            (rising edge-triggered cell FDRE clocked by clk_100_raw  {rise@0.000ns fall@5.000ns period=10.000ns})
+  Path Group:             clk_100_raw
+  Path Type:              Hold (Min at Fast Process Corner)
+  Requirement:            0.000ns  (clk_100_raw rise@0.000ns - clk_100_raw rise@0.000ns)
+  Data Path Delay:        0.431ns  (logic 0.141ns (32.692%)  route 0.290ns (67.308%))
+  Logic Levels:           0  
+  Clock Path Skew:        0.263ns (DCD - SCD - CPR)
+    Destination Clock Delay (DCD):    2.377ns
+    Source Clock Delay      (SCD):    1.836ns
+    Clock Pessimism Removal (CPR):    0.278ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock clk_100_raw rise edge)
+                                                      0.000     0.000 r  
+    K4                                                0.000     0.000 r  clk_25 (IN)
+                         net (fo=0)                   0.000     0.000    clk_25
+    K4                   IBUF (Prop_ibuf_I_O)         0.269     0.269 r  clk_25_IBUF_inst/O
+                         net (fo=1, routed)           0.440     0.709    clk_25_IBUF
+    MMCME2_ADV_X1Y1      MMCME2_ADV (Prop_mmcme2_adv_CLKIN1_CLKOUT0)
+                                                      0.050     0.759 r  mmcm/CLKOUT0
+                         net (fo=1, routed)           0.486     1.245    clk_100_raw
+    BUFGCTRL_X0Y16       BUFG (Prop_bufg_I_O)         0.026     1.271 r  clock_buffer/O
+                         net (fo=8654, routed)        0.566     1.836    system/core/backend/lanes[1].integer_lane.lane/clk
+    SLICE_X36Y48         FDRE                                         r  system/core/backend/lanes[1].integer_lane.lane/decoder_payload_reg[2][common][trap_type][0]/C
+  -------------------------------------------------------------------    -------------------
+    SLICE_X36Y48         FDRE (Prop_fdre_C_Q)         0.141     1.977 r  system/core/backend/lanes[1].integer_lane.lane/decoder_payload_reg[2][common][trap_type][0]/Q
+                         net (fo=1, routed)           0.290     2.268    system/core/backend/lanes[1].integer_lane.lane/decoder_payload_reg[2][common][trap_type][0]
+    SLICE_X36Y50         FDRE                                         r  system/core/backend/lanes[1].integer_lane.lane/decoder_payload_reg[3][common][trap_type][0]/D
+  -------------------------------------------------------------------    -------------------
+
+                         (clock clk_100_raw rise edge)
+                                                      0.000     0.000 r  
+    K4                                                0.000     0.000 r  clk_25 (IN)
+                         net (fo=0)                   0.000     0.000    clk_25
+    K4                   IBUF (Prop_ibuf_I_O)         0.457     0.457 r  clk_25_IBUF_inst/O
+                         net (fo=1, routed)           0.480     0.937    clk_25_IBUF
+    MMCME2_ADV_X1Y1      MMCME2_ADV (Prop_mmcme2_adv_CLKIN1_CLKOUT0)
+                                                      0.053     0.990 r  mmcm/CLKOUT0
+                         net (fo=1, routed)           0.530     1.520    clk_100_raw
+    BUFGCTRL_X0Y16       BUFG (Prop_bufg_I_O)         0.029     1.549 r  clock_buffer/O
+                         net (fo=8654, routed)        0.828     2.377    system/core/backend/lanes[1].integer_lane.lane/clk
+    SLICE_X36Y50         FDRE                                         r  system/core/backend/lanes[1].integer_lane.lane/decoder_payload_reg[3][common][trap_type][0]/C
+                         clock pessimism             -0.278     2.099    
+    SLICE_X36Y50         FDRE (Hold_fdre_C_D)         0.058     2.157    system/core/backend/lanes[1].integer_lane.lane/decoder_payload_reg[3][common][trap_type][0]
+  -------------------------------------------------------------------
+                         required time                         -2.157    
+                         arrival time                           2.268    
+  -------------------------------------------------------------------
+                         slack                                  0.110    
+
+Slack (MET) :             0.112ns  (arrival time - required time)
+  Source:                 system/core/frontend/fetch/queue/btb_table.btb_target_reg[1]/C
+                            (rising edge-triggered cell FDRE clocked by clk_100_raw  {rise@0.000ns fall@5.000ns period=10.000ns})
+  Destination:            system/core/frontend/fetch/queue/staging_btb_target_reg[1]/D
+                            (rising edge-triggered cell FDRE clocked by clk_100_raw  {rise@0.000ns fall@5.000ns period=10.000ns})
+  Path Group:             clk_100_raw
+  Path Type:              Hold (Min at Fast Process Corner)
+  Requirement:            0.000ns  (clk_100_raw rise@0.000ns - clk_100_raw rise@0.000ns)
+  Data Path Delay:        0.466ns  (logic 0.209ns (44.806%)  route 0.257ns (55.194%))
+  Logic Levels:           1  (LUT5=1)
+  Clock Path Skew:        0.262ns (DCD - SCD - CPR)
+    Destination Clock Delay (DCD):    2.367ns
+    Source Clock Delay      (SCD):    1.822ns
+    Clock Pessimism Removal (CPR):    0.283ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock clk_100_raw rise edge)
+                                                      0.000     0.000 r  
+    K4                                                0.000     0.000 r  clk_25 (IN)
+                         net (fo=0)                   0.000     0.000    clk_25
+    K4                   IBUF (Prop_ibuf_I_O)         0.269     0.269 r  clk_25_IBUF_inst/O
+                         net (fo=1, routed)           0.440     0.709    clk_25_IBUF
+    MMCME2_ADV_X1Y1      MMCME2_ADV (Prop_mmcme2_adv_CLKIN1_CLKOUT0)
+                                                      0.050     0.759 r  mmcm/CLKOUT0
+                         net (fo=1, routed)           0.486     1.245    clk_100_raw
+    BUFGCTRL_X0Y16       BUFG (Prop_bufg_I_O)         0.026     1.271 r  clock_buffer/O
+                         net (fo=8654, routed)        0.552     1.822    system/core/frontend/fetch/queue/clk
+    SLICE_X34Y23         FDRE                                         r  system/core/frontend/fetch/queue/btb_table.btb_target_reg[1]/C
+  -------------------------------------------------------------------    -------------------
+    SLICE_X34Y23         FDRE (Prop_fdre_C_Q)         0.164     1.986 r  system/core/frontend/fetch/queue/btb_table.btb_target_reg[1]/Q
+                         net (fo=2, routed)           0.257     2.244    system/core/frontend/fetch/return_stack.ras/staging_btb_target_reg[15][1]
+    SLICE_X36Y23         LUT5 (Prop_lut5_I4_O)        0.045     2.289 r  system/core/frontend/fetch/return_stack.ras/staging_btb_target[1]_i_1/O
+                         net (fo=1, routed)           0.000     2.289    system/core/frontend/fetch/queue/staging_btb_target_reg[15]_1[1]
+    SLICE_X36Y23         FDRE                                         r  system/core/frontend/fetch/queue/staging_btb_target_reg[1]/D
+  -------------------------------------------------------------------    -------------------
+
+                         (clock clk_100_raw rise edge)
+                                                      0.000     0.000 r  
+    K4                                                0.000     0.000 r  clk_25 (IN)
+                         net (fo=0)                   0.000     0.000    clk_25
+    K4                   IBUF (Prop_ibuf_I_O)         0.457     0.457 r  clk_25_IBUF_inst/O
+                         net (fo=1, routed)           0.480     0.937    clk_25_IBUF
+    MMCME2_ADV_X1Y1      MMCME2_ADV (Prop_mmcme2_adv_CLKIN1_CLKOUT0)
+                                                      0.053     0.990 r  mmcm/CLKOUT0
+                         net (fo=1, routed)           0.530     1.520    clk_100_raw
+    BUFGCTRL_X0Y16       BUFG (Prop_bufg_I_O)         0.029     1.549 r  clock_buffer/O
+                         net (fo=8654, routed)        0.819     2.367    system/core/frontend/fetch/queue/clk
+    SLICE_X36Y23         FDRE                                         r  system/core/frontend/fetch/queue/staging_btb_target_reg[1]/C
+                         clock pessimism             -0.283     2.084    
+    SLICE_X36Y23         FDRE (Hold_fdre_C_D)         0.092     2.176    system/core/frontend/fetch/queue/staging_btb_target_reg[1]
+  -------------------------------------------------------------------
+                         required time                         -2.176    
+                         arrival time                           2.289    
+  -------------------------------------------------------------------
+                         slack                                  0.112    
+
+Slack (MET) :             0.114ns  (arrival time - required time)
+  Source:                 system/core/frontend/lane_inputs[2].decoder_packet_reg[2][common][pc][14]/C
+                            (rising edge-triggered cell FDRE clocked by clk_100_raw  {rise@0.000ns fall@5.000ns period=10.000ns})
+  Destination:            system/core/backend/lanes[2].integer_lane.lane/decoder_payload_reg[1][common][pc][14]/D
+                            (rising edge-triggered cell FDRE clocked by clk_100_raw  {rise@0.000ns fall@5.000ns period=10.000ns})
+  Path Group:             clk_100_raw
+  Path Type:              Hold (Min at Fast Process Corner)
+  Requirement:            0.000ns  (clk_100_raw rise@0.000ns - clk_100_raw rise@0.000ns)
+  Data Path Delay:        0.438ns  (logic 0.141ns (32.196%)  route 0.297ns (67.804%))
+  Logic Levels:           0  
+  Clock Path Skew:        0.262ns (DCD - SCD - CPR)
+    Destination Clock Delay (DCD):    2.376ns
+    Source Clock Delay      (SCD):    1.836ns
+    Clock Pessimism Removal (CPR):    0.278ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock clk_100_raw rise edge)
+                                                      0.000     0.000 r  
+    K4                                                0.000     0.000 r  clk_25 (IN)
+                         net (fo=0)                   0.000     0.000    clk_25
+    K4                   IBUF (Prop_ibuf_I_O)         0.269     0.269 r  clk_25_IBUF_inst/O
+                         net (fo=1, routed)           0.440     0.709    clk_25_IBUF
+    MMCME2_ADV_X1Y1      MMCME2_ADV (Prop_mmcme2_adv_CLKIN1_CLKOUT0)
+                                                      0.050     0.759 r  mmcm/CLKOUT0
+                         net (fo=1, routed)           0.486     1.245    clk_100_raw
+    BUFGCTRL_X0Y16       BUFG (Prop_bufg_I_O)         0.026     1.271 r  clock_buffer/O
+                         net (fo=8654, routed)        0.566     1.836    system/core/frontend/clk
+    SLICE_X39Y47         FDRE                                         r  system/core/frontend/lane_inputs[2].decoder_packet_reg[2][common][pc][14]/C
+  -------------------------------------------------------------------    -------------------
+    SLICE_X39Y47         FDRE (Prop_fdre_C_Q)         0.141     1.977 r  system/core/frontend/lane_inputs[2].decoder_packet_reg[2][common][pc][14]/Q
+                         net (fo=2, routed)           0.297     2.274    system/core/backend/lanes[2].integer_lane.lane/decoder_payload_reg[1][common][pc][15]_0[14]
+    SLICE_X37Y53         FDRE                                         r  system/core/backend/lanes[2].integer_lane.lane/decoder_payload_reg[1][common][pc][14]/D
+  -------------------------------------------------------------------    -------------------
+
+                         (clock clk_100_raw rise edge)
+                                                      0.000     0.000 r  
+    K4                                                0.000     0.000 r  clk_25 (IN)
+                         net (fo=0)                   0.000     0.000    clk_25
+    K4                   IBUF (Prop_ibuf_I_O)         0.457     0.457 r  clk_25_IBUF_inst/O
+                         net (fo=1, routed)           0.480     0.937    clk_25_IBUF
+    MMCME2_ADV_X1Y1      MMCME2_ADV (Prop_mmcme2_adv_CLKIN1_CLKOUT0)
+                                                      0.053     0.990 r  mmcm/CLKOUT0
+                         net (fo=1, routed)           0.530     1.520    clk_100_raw
+    BUFGCTRL_X0Y16       BUFG (Prop_bufg_I_O)         0.029     1.549 r  clock_buffer/O
+                         net (fo=8654, routed)        0.827     2.376    system/core/backend/lanes[2].integer_lane.lane/clk
+    SLICE_X37Y53         FDRE                                         r  system/core/backend/lanes[2].integer_lane.lane/decoder_payload_reg[1][common][pc][14]/C
+                         clock pessimism             -0.278     2.098    
+    SLICE_X37Y53         FDRE (Hold_fdre_C_D)         0.062     2.160    system/core/backend/lanes[2].integer_lane.lane/decoder_payload_reg[1][common][pc][14]
+  -------------------------------------------------------------------
+                         required time                         -2.160    
+                         arrival time                           2.274    
+  -------------------------------------------------------------------
+                         slack                                  0.114    
+
+Slack (MET) :             0.115ns  (arrival time - required time)
+  Source:                 system/core/frontend/dispatch/decode_stage/fifo_slots[1].packets_out_reg[1][bru][ras_rs1][19]/C
+                            (rising edge-triggered cell FDRE clocked by clk_100_raw  {rise@0.000ns fall@5.000ns period=10.000ns})
+  Destination:            system/core/frontend/lane_inputs[1].decoder_packet_reg[1][bru][ras_rs1][19]/D
+                            (rising edge-triggered cell FDRE clocked by clk_100_raw  {rise@0.000ns fall@5.000ns period=10.000ns})
+  Path Group:             clk_100_raw
+  Path Type:              Hold (Min at Fast Process Corner)
+  Requirement:            0.000ns  (clk_100_raw rise@0.000ns - clk_100_raw rise@0.000ns)
+  Data Path Delay:        0.486ns  (logic 0.226ns (46.501%)  route 0.260ns (53.499%))
+  Logic Levels:           1  (LUT3=1)
+  Clock Path Skew:        0.264ns (DCD - SCD - CPR)
+    Destination Clock Delay (DCD):    2.381ns
+    Source Clock Delay      (SCD):    1.839ns
+    Clock Pessimism Removal (CPR):    0.278ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock clk_100_raw rise edge)
+                                                      0.000     0.000 r  
+    K4                                                0.000     0.000 r  clk_25 (IN)
+                         net (fo=0)                   0.000     0.000    clk_25
+    K4                   IBUF (Prop_ibuf_I_O)         0.269     0.269 r  clk_25_IBUF_inst/O
+                         net (fo=1, routed)           0.440     0.709    clk_25_IBUF
+    MMCME2_ADV_X1Y1      MMCME2_ADV (Prop_mmcme2_adv_CLKIN1_CLKOUT0)
+                                                      0.050     0.759 r  mmcm/CLKOUT0
+                         net (fo=1, routed)           0.486     1.245    clk_100_raw
+    BUFGCTRL_X0Y16       BUFG (Prop_bufg_I_O)         0.026     1.271 r  clock_buffer/O
+                         net (fo=8654, routed)        0.569     1.839    system/core/frontend/dispatch/decode_stage/clk
+    SLICE_X49Y49         FDRE                                         r  system/core/frontend/dispatch/decode_stage/fifo_slots[1].packets_out_reg[1][bru][ras_rs1][19]/C
+  -------------------------------------------------------------------    -------------------
+    SLICE_X49Y49         FDRE (Prop_fdre_C_Q)         0.128     1.967 r  system/core/frontend/dispatch/decode_stage/fifo_slots[1].packets_out_reg[1][bru][ras_rs1][19]/Q
+                         net (fo=3, routed)           0.260     2.227    system/core/frontend/dispatch/decode_stage/packets_out[1][bru][ras_rs1][19]
+    SLICE_X49Y52         LUT3 (Prop_lut3_I2_O)        0.098     2.325 r  system/core/frontend/dispatch/decode_stage/lane_inputs[1].decoder_packet[1][bru][ras_rs1][19]_i_1/O
+                         net (fo=1, routed)           0.000     2.325    system/core/frontend/dispatch_packet[1][bru][ras_rs1][19]
+    SLICE_X49Y52         FDRE                                         r  system/core/frontend/lane_inputs[1].decoder_packet_reg[1][bru][ras_rs1][19]/D
+  -------------------------------------------------------------------    -------------------
+
+                         (clock clk_100_raw rise edge)
+                                                      0.000     0.000 r  
+    K4                                                0.000     0.000 r  clk_25 (IN)
+                         net (fo=0)                   0.000     0.000    clk_25
+    K4                   IBUF (Prop_ibuf_I_O)         0.457     0.457 r  clk_25_IBUF_inst/O
+                         net (fo=1, routed)           0.480     0.937    clk_25_IBUF
+    MMCME2_ADV_X1Y1      MMCME2_ADV (Prop_mmcme2_adv_CLKIN1_CLKOUT0)
+                                                      0.053     0.990 r  mmcm/CLKOUT0
+                         net (fo=1, routed)           0.530     1.520    clk_100_raw
+    BUFGCTRL_X0Y16       BUFG (Prop_bufg_I_O)         0.029     1.549 r  clock_buffer/O
+                         net (fo=8654, routed)        0.833     2.381    system/core/frontend/clk
+    SLICE_X49Y52         FDRE                                         r  system/core/frontend/lane_inputs[1].decoder_packet_reg[1][bru][ras_rs1][19]/C
+                         clock pessimism             -0.278     2.103    
+    SLICE_X49Y52         FDRE (Hold_fdre_C_D)         0.107     2.210    system/core/frontend/lane_inputs[1].decoder_packet_reg[1][bru][ras_rs1][19]
+  -------------------------------------------------------------------
+                         required time                         -2.210    
+                         arrival time                           2.325    
+  -------------------------------------------------------------------
+                         slack                                  0.115    
+
+Slack (MET) :             0.116ns  (arrival time - required time)
+  Source:                 system/core/backend/lanes[1].integer_lane.lane/data_payload_reg[3][27]/C
+                            (rising edge-triggered cell FDRE clocked by clk_100_raw  {rise@0.000ns fall@5.000ns period=10.000ns})
+  Destination:            system/core/backend/lanes[1].integer_lane.lane/data_payload_reg[4][27]/D
+                            (rising edge-triggered cell FDRE clocked by clk_100_raw  {rise@0.000ns fall@5.000ns period=10.000ns})
+  Path Group:             clk_100_raw
+  Path Type:              Hold (Min at Fast Process Corner)
+  Requirement:            0.000ns  (clk_100_raw rise@0.000ns - clk_100_raw rise@0.000ns)
+  Data Path Delay:        0.497ns  (logic 0.209ns (42.022%)  route 0.288ns (57.978%))
+  Logic Levels:           1  (LUT5=1)
+  Clock Path Skew:        0.262ns (DCD - SCD - CPR)
+    Destination Clock Delay (DCD):    2.367ns
+    Source Clock Delay      (SCD):    1.823ns
+    Clock Pessimism Removal (CPR):    0.283ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock clk_100_raw rise edge)
+                                                      0.000     0.000 r  
+    K4                                                0.000     0.000 r  clk_25 (IN)
+                         net (fo=0)                   0.000     0.000    clk_25
+    K4                   IBUF (Prop_ibuf_I_O)         0.269     0.269 r  clk_25_IBUF_inst/O
+                         net (fo=1, routed)           0.440     0.709    clk_25_IBUF
+    MMCME2_ADV_X1Y1      MMCME2_ADV (Prop_mmcme2_adv_CLKIN1_CLKOUT0)
+                                                      0.050     0.759 r  mmcm/CLKOUT0
+                         net (fo=1, routed)           0.486     1.245    clk_100_raw
+    BUFGCTRL_X0Y16       BUFG (Prop_bufg_I_O)         0.026     1.271 r  clock_buffer/O
+                         net (fo=8654, routed)        0.552     1.823    system/core/backend/lanes[1].integer_lane.lane/clk
+    SLICE_X38Y81         FDRE                                         r  system/core/backend/lanes[1].integer_lane.lane/data_payload_reg[3][27]/C
+  -------------------------------------------------------------------    -------------------
+    SLICE_X38Y81         FDRE (Prop_fdre_C_Q)         0.164     1.987 r  system/core/backend/lanes[1].integer_lane.lane/data_payload_reg[3][27]/Q
+                         net (fo=7, routed)           0.288     2.275    system/core/backend/lanes[1].integer_lane.lane/gen_div.divider/Q[27]
+    SLICE_X34Y82         LUT5 (Prop_lut5_I3_O)        0.045     2.320 r  system/core/backend/lanes[1].integer_lane.lane/gen_div.divider/data_payload[4][27]_i_1/O
+                         net (fo=1, routed)           0.000     2.320    system/core/backend/lanes[1].integer_lane.lane/gen_div.divider_n_6
+    SLICE_X34Y82         FDRE                                         r  system/core/backend/lanes[1].integer_lane.lane/data_payload_reg[4][27]/D
+  -------------------------------------------------------------------    -------------------
+
+                         (clock clk_100_raw rise edge)
+                                                      0.000     0.000 r  
+    K4                                                0.000     0.000 r  clk_25 (IN)
+                         net (fo=0)                   0.000     0.000    clk_25
+    K4                   IBUF (Prop_ibuf_I_O)         0.457     0.457 r  clk_25_IBUF_inst/O
+                         net (fo=1, routed)           0.480     0.937    clk_25_IBUF
+    MMCME2_ADV_X1Y1      MMCME2_ADV (Prop_mmcme2_adv_CLKIN1_CLKOUT0)
+                                                      0.053     0.990 r  mmcm/CLKOUT0
+                         net (fo=1, routed)           0.530     1.520    clk_100_raw
+    BUFGCTRL_X0Y16       BUFG (Prop_bufg_I_O)         0.029     1.549 r  clock_buffer/O
+                         net (fo=8654, routed)        0.818     2.367    system/core/backend/lanes[1].integer_lane.lane/clk
+    SLICE_X34Y82         FDRE                                         r  system/core/backend/lanes[1].integer_lane.lane/data_payload_reg[4][27]/C
+                         clock pessimism             -0.283     2.084    
+    SLICE_X34Y82         FDRE (Hold_fdre_C_D)         0.120     2.204    system/core/backend/lanes[1].integer_lane.lane/data_payload_reg[4][27]
+  -------------------------------------------------------------------
+                         required time                         -2.204    
+                         arrival time                           2.320    
+  -------------------------------------------------------------------
+                         slack                                  0.116    
+
+Slack (MET) :             0.116ns  (arrival time - required time)
+  Source:                 system/core/frontend/lane_inputs[3].decoder_packet_reg[3][memory][size][1]/C
+                            (rising edge-triggered cell FDRE clocked by clk_100_raw  {rise@0.000ns fall@5.000ns period=10.000ns})
+  Destination:            system/core/backend/lanes[3].memory_lane.lane/decoder_payload_reg[1][memory][size][1]/D
+                            (rising edge-triggered cell FDRE clocked by clk_100_raw  {rise@0.000ns fall@5.000ns period=10.000ns})
+  Path Group:             clk_100_raw
+  Path Type:              Hold (Min at Fast Process Corner)
+  Requirement:            0.000ns  (clk_100_raw rise@0.000ns - clk_100_raw rise@0.000ns)
+  Data Path Delay:        0.398ns  (logic 0.148ns (37.219%)  route 0.250ns (62.781%))
+  Logic Levels:           0  
+  Clock Path Skew:        0.265ns (DCD - SCD - CPR)
+    Destination Clock Delay (DCD):    2.383ns
+    Source Clock Delay      (SCD):    1.835ns
+    Clock Pessimism Removal (CPR):    0.283ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock clk_100_raw rise edge)
+                                                      0.000     0.000 r  
+    K4                                                0.000     0.000 r  clk_25 (IN)
+                         net (fo=0)                   0.000     0.000    clk_25
+    K4                   IBUF (Prop_ibuf_I_O)         0.269     0.269 r  clk_25_IBUF_inst/O
+                         net (fo=1, routed)           0.440     0.709    clk_25_IBUF
+    MMCME2_ADV_X1Y1      MMCME2_ADV (Prop_mmcme2_adv_CLKIN1_CLKOUT0)
+                                                      0.050     0.759 r  mmcm/CLKOUT0
+                         net (fo=1, routed)           0.486     1.245    clk_100_raw
+    BUFGCTRL_X0Y16       BUFG (Prop_bufg_I_O)         0.026     1.271 r  clock_buffer/O
+                         net (fo=8654, routed)        0.565     1.835    system/core/frontend/clk
+    SLICE_X38Y44         FDRE                                         r  system/core/frontend/lane_inputs[3].decoder_packet_reg[3][memory][size][1]/C
+  -------------------------------------------------------------------    -------------------
+    SLICE_X38Y44         FDRE (Prop_fdre_C_Q)         0.148     1.983 r  system/core/frontend/lane_inputs[3].decoder_packet_reg[3][memory][size][1]/Q
+                         net (fo=1, routed)           0.250     2.233    system/core/backend/lanes[3].memory_lane.lane/decoder_payload_reg[1][memory][size][1]_2[1]
+    SLICE_X28Y44         FDRE                                         r  system/core/backend/lanes[3].memory_lane.lane/decoder_payload_reg[1][memory][size][1]/D
+  -------------------------------------------------------------------    -------------------
+
+                         (clock clk_100_raw rise edge)
+                                                      0.000     0.000 r  
+    K4                                                0.000     0.000 r  clk_25 (IN)
+                         net (fo=0)                   0.000     0.000    clk_25
+    K4                   IBUF (Prop_ibuf_I_O)         0.457     0.457 r  clk_25_IBUF_inst/O
+                         net (fo=1, routed)           0.480     0.937    clk_25_IBUF
+    MMCME2_ADV_X1Y1      MMCME2_ADV (Prop_mmcme2_adv_CLKIN1_CLKOUT0)
+                                                      0.053     0.990 r  mmcm/CLKOUT0
+                         net (fo=1, routed)           0.530     1.520    clk_100_raw
+    BUFGCTRL_X0Y16       BUFG (Prop_bufg_I_O)         0.029     1.549 r  clock_buffer/O
+                         net (fo=8654, routed)        0.835     2.383    system/core/backend/lanes[3].memory_lane.lane/clk
+    SLICE_X28Y44         FDRE                                         r  system/core/backend/lanes[3].memory_lane.lane/decoder_payload_reg[1][memory][size][1]/C
+                         clock pessimism             -0.283     2.100    
+    SLICE_X28Y44         FDRE (Hold_fdre_C_D)         0.017     2.117    system/core/backend/lanes[3].memory_lane.lane/decoder_payload_reg[1][memory][size][1]
+  -------------------------------------------------------------------
+                         required time                         -2.117    
+                         arrival time                           2.233    
+  -------------------------------------------------------------------
+                         slack                                  0.116    
+
+Slack (MET) :             0.116ns  (arrival time - required time)
+  Source:                 system/core/frontend/lane_inputs[2].decoder_packet_reg[2][common][pc][5]/C
+                            (rising edge-triggered cell FDRE clocked by clk_100_raw  {rise@0.000ns fall@5.000ns period=10.000ns})
+  Destination:            system/core/backend/lanes[2].integer_lane.lane/decoder_payload_reg[1][common][pc][5]/D
+                            (rising edge-triggered cell FDRE clocked by clk_100_raw  {rise@0.000ns fall@5.000ns period=10.000ns})
+  Path Group:             clk_100_raw
+  Path Type:              Hold (Min at Fast Process Corner)
+  Requirement:            0.000ns  (clk_100_raw rise@0.000ns - clk_100_raw rise@0.000ns)
+  Data Path Delay:        0.396ns  (logic 0.148ns (37.391%)  route 0.248ns (62.609%))
+  Logic Levels:           0  
+  Clock Path Skew:        0.264ns (DCD - SCD - CPR)
+    Destination Clock Delay (DCD):    2.377ns
+    Source Clock Delay      (SCD):    1.835ns
+    Clock Pessimism Removal (CPR):    0.278ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock clk_100_raw rise edge)
+                                                      0.000     0.000 r  
+    K4                                                0.000     0.000 r  clk_25 (IN)
+                         net (fo=0)                   0.000     0.000    clk_25
+    K4                   IBUF (Prop_ibuf_I_O)         0.269     0.269 r  clk_25_IBUF_inst/O
+                         net (fo=1, routed)           0.440     0.709    clk_25_IBUF
+    MMCME2_ADV_X1Y1      MMCME2_ADV (Prop_mmcme2_adv_CLKIN1_CLKOUT0)
+                                                      0.050     0.759 r  mmcm/CLKOUT0
+                         net (fo=1, routed)           0.486     1.245    clk_100_raw
+    BUFGCTRL_X0Y16       BUFG (Prop_bufg_I_O)         0.026     1.271 r  clock_buffer/O
+                         net (fo=8654, routed)        0.565     1.835    system/core/frontend/clk
+    SLICE_X38Y44         FDRE                                         r  system/core/frontend/lane_inputs[2].decoder_packet_reg[2][common][pc][5]/C
+  -------------------------------------------------------------------    -------------------
+    SLICE_X38Y44         FDRE (Prop_fdre_C_Q)         0.148     1.983 r  system/core/frontend/lane_inputs[2].decoder_packet_reg[2][common][pc][5]/Q
+                         net (fo=2, routed)           0.248     2.231    system/core/backend/lanes[2].integer_lane.lane/decoder_payload_reg[1][common][pc][15]_0[5]
+    SLICE_X37Y52         FDRE                                         r  system/core/backend/lanes[2].integer_lane.lane/decoder_payload_reg[1][common][pc][5]/D
+  -------------------------------------------------------------------    -------------------
+
+                         (clock clk_100_raw rise edge)
+                                                      0.000     0.000 r  
+    K4                                                0.000     0.000 r  clk_25 (IN)
+                         net (fo=0)                   0.000     0.000    clk_25
+    K4                   IBUF (Prop_ibuf_I_O)         0.457     0.457 r  clk_25_IBUF_inst/O
+                         net (fo=1, routed)           0.480     0.937    clk_25_IBUF
+    MMCME2_ADV_X1Y1      MMCME2_ADV (Prop_mmcme2_adv_CLKIN1_CLKOUT0)
+                                                      0.053     0.990 r  mmcm/CLKOUT0
+                         net (fo=1, routed)           0.530     1.520    clk_100_raw
+    BUFGCTRL_X0Y16       BUFG (Prop_bufg_I_O)         0.029     1.549 r  clock_buffer/O
+                         net (fo=8654, routed)        0.828     2.377    system/core/backend/lanes[2].integer_lane.lane/clk
+    SLICE_X37Y52         FDRE                                         r  system/core/backend/lanes[2].integer_lane.lane/decoder_payload_reg[1][common][pc][5]/C
+                         clock pessimism             -0.278     2.099    
+    SLICE_X37Y52         FDRE (Hold_fdre_C_D)         0.016     2.115    system/core/backend/lanes[2].integer_lane.lane/decoder_payload_reg[1][common][pc][5]
+  -------------------------------------------------------------------
+                         required time                         -2.115    
+                         arrival time                           2.231    
+  -------------------------------------------------------------------
+                         slack                                  0.116    
+
+Slack (MET) :             0.116ns  (arrival time - required time)
+  Source:                 system/core/backend/lanes[1].integer_lane.lane/gen_div.divider/stage[5].registered_stage.multiple_reg[6][2][28]/C
+                            (rising edge-triggered cell FDRE clocked by clk_100_raw  {rise@0.000ns fall@5.000ns period=10.000ns})
+  Destination:            system/core/backend/lanes[1].integer_lane.lane/gen_div.divider/stage[6].registered_stage.multiple_reg[7][2][28]/D
+                            (rising edge-triggered cell FDRE clocked by clk_100_raw  {rise@0.000ns fall@5.000ns period=10.000ns})
+  Path Group:             clk_100_raw
+  Path Type:              Hold (Min at Fast Process Corner)
+  Requirement:            0.000ns  (clk_100_raw rise@0.000ns - clk_100_raw rise@0.000ns)
+  Data Path Delay:        0.438ns  (logic 0.141ns (32.211%)  route 0.297ns (67.789%))
+  Logic Levels:           0  
+  Clock Path Skew:        0.263ns (DCD - SCD - CPR)
+    Destination Clock Delay (DCD):    2.458ns
+    Source Clock Delay      (SCD):    1.908ns
+    Clock Pessimism Removal (CPR):    0.287ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock clk_100_raw rise edge)
+                                                      0.000     0.000 r  
+    K4                                                0.000     0.000 r  clk_25 (IN)
+                         net (fo=0)                   0.000     0.000    clk_25
+    K4                   IBUF (Prop_ibuf_I_O)         0.269     0.269 r  clk_25_IBUF_inst/O
+                         net (fo=1, routed)           0.440     0.709    clk_25_IBUF
+    MMCME2_ADV_X1Y1      MMCME2_ADV (Prop_mmcme2_adv_CLKIN1_CLKOUT0)
+                                                      0.050     0.759 r  mmcm/CLKOUT0
+                         net (fo=1, routed)           0.486     1.245    clk_100_raw
+    BUFGCTRL_X0Y16       BUFG (Prop_bufg_I_O)         0.026     1.271 r  clock_buffer/O
+                         net (fo=8654, routed)        0.637     1.908    system/core/backend/lanes[1].integer_lane.lane/gen_div.divider/clk
+    SLICE_X31Y115        FDRE                                         r  system/core/backend/lanes[1].integer_lane.lane/gen_div.divider/stage[5].registered_stage.multiple_reg[6][2][28]/C
+  -------------------------------------------------------------------    -------------------
+    SLICE_X31Y115        FDRE (Prop_fdre_C_Q)         0.141     2.049 r  system/core/backend/lanes[1].integer_lane.lane/gen_div.divider/stage[5].registered_stage.multiple_reg[6][2][28]/Q
+                         net (fo=2, routed)           0.297     2.346    system/core/backend/lanes[1].integer_lane.lane/gen_div.divider/stage[5].registered_stage.multiple_reg[6][2]_200[28]
+    SLICE_X37Y114        FDRE                                         r  system/core/backend/lanes[1].integer_lane.lane/gen_div.divider/stage[6].registered_stage.multiple_reg[7][2][28]/D
+  -------------------------------------------------------------------    -------------------
+
+                         (clock clk_100_raw rise edge)
+                                                      0.000     0.000 r  
+    K4                                                0.000     0.000 r  clk_25 (IN)
+                         net (fo=0)                   0.000     0.000    clk_25
+    K4                   IBUF (Prop_ibuf_I_O)         0.457     0.457 r  clk_25_IBUF_inst/O
+                         net (fo=1, routed)           0.480     0.937    clk_25_IBUF
+    MMCME2_ADV_X1Y1      MMCME2_ADV (Prop_mmcme2_adv_CLKIN1_CLKOUT0)
+                                                      0.053     0.990 r  mmcm/CLKOUT0
+                         net (fo=1, routed)           0.530     1.520    clk_100_raw
+    BUFGCTRL_X0Y16       BUFG (Prop_bufg_I_O)         0.029     1.549 r  clock_buffer/O
+                         net (fo=8654, routed)        0.909     2.458    system/core/backend/lanes[1].integer_lane.lane/gen_div.divider/clk
+    SLICE_X37Y114        FDRE                                         r  system/core/backend/lanes[1].integer_lane.lane/gen_div.divider/stage[6].registered_stage.multiple_reg[7][2][28]/C
+                         clock pessimism             -0.287     2.171    
+    SLICE_X37Y114        FDRE (Hold_fdre_C_D)         0.059     2.230    system/core/backend/lanes[1].integer_lane.lane/gen_div.divider/stage[6].registered_stage.multiple_reg[7][2][28]
+  -------------------------------------------------------------------
+                         required time                         -2.230    
+                         arrival time                           2.346    
+  -------------------------------------------------------------------
+                         slack                                  0.116    
+
+Slack (MET) :             0.116ns  (arrival time - required time)
+  Source:                 system/core/frontend/dispatch/decode_stage/fifo_slots[1].packets_out_reg[1][common][trap_type][2]/C
+                            (rising edge-triggered cell FDRE clocked by clk_100_raw  {rise@0.000ns fall@5.000ns period=10.000ns})
+  Destination:            system/core/frontend/dispatch/decode_stage/fifo_slots[0].packets_out_reg[0][common][trap_type][2]/D
+                            (rising edge-triggered cell FDRE clocked by clk_100_raw  {rise@0.000ns fall@5.000ns period=10.000ns})
+  Path Group:             clk_100_raw
+  Path Type:              Hold (Min at Fast Process Corner)
+  Requirement:            0.000ns  (clk_100_raw rise@0.000ns - clk_100_raw rise@0.000ns)
+  Data Path Delay:        0.250ns  (logic 0.186ns (74.336%)  route 0.064ns (25.664%))
+  Logic Levels:           1  (LUT6=1)
+  Clock Path Skew:        0.013ns (DCD - SCD - CPR)
+    Destination Clock Delay (DCD):    2.383ns
+    Source Clock Delay      (SCD):    1.835ns
+    Clock Pessimism Removal (CPR):    0.535ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock clk_100_raw rise edge)
+                                                      0.000     0.000 r  
+    K4                                                0.000     0.000 r  clk_25 (IN)
+                         net (fo=0)                   0.000     0.000    clk_25
+    K4                   IBUF (Prop_ibuf_I_O)         0.269     0.269 r  clk_25_IBUF_inst/O
+                         net (fo=1, routed)           0.440     0.709    clk_25_IBUF
+    MMCME2_ADV_X1Y1      MMCME2_ADV (Prop_mmcme2_adv_CLKIN1_CLKOUT0)
+                                                      0.050     0.759 r  mmcm/CLKOUT0
+                         net (fo=1, routed)           0.486     1.245    clk_100_raw
+    BUFGCTRL_X0Y16       BUFG (Prop_bufg_I_O)         0.026     1.271 r  clock_buffer/O
+                         net (fo=8654, routed)        0.565     1.835    system/core/frontend/dispatch/decode_stage/clk
+    SLICE_X43Y46         FDRE                                         r  system/core/frontend/dispatch/decode_stage/fifo_slots[1].packets_out_reg[1][common][trap_type][2]/C
+  -------------------------------------------------------------------    -------------------
+    SLICE_X43Y46         FDRE (Prop_fdre_C_Q)         0.141     1.976 r  system/core/frontend/dispatch/decode_stage/fifo_slots[1].packets_out_reg[1][common][trap_type][2]/Q
+                         net (fo=4, routed)           0.064     2.041    system/core/frontend/dispatch/decode_stage/packets_out[1][common][trap_type][2]
+    SLICE_X42Y46         LUT6 (Prop_lut6_I0_O)        0.045     2.086 r  system/core/frontend/dispatch/decode_stage/fifo_slots[0].packets_out[0][common][trap_type][2]_i_1/O
+                         net (fo=1, routed)           0.000     2.086    system/core/frontend/dispatch/decode_stage/fifo_slots[0].selected_packet[packet][common][trap_type][2]
+    SLICE_X42Y46         FDRE                                         r  system/core/frontend/dispatch/decode_stage/fifo_slots[0].packets_out_reg[0][common][trap_type][2]/D
+  -------------------------------------------------------------------    -------------------
+
+                         (clock clk_100_raw rise edge)
+                                                      0.000     0.000 r  
+    K4                                                0.000     0.000 r  clk_25 (IN)
+                         net (fo=0)                   0.000     0.000    clk_25
+    K4                   IBUF (Prop_ibuf_I_O)         0.457     0.457 r  clk_25_IBUF_inst/O
+                         net (fo=1, routed)           0.480     0.937    clk_25_IBUF
+    MMCME2_ADV_X1Y1      MMCME2_ADV (Prop_mmcme2_adv_CLKIN1_CLKOUT0)
+                                                      0.053     0.990 r  mmcm/CLKOUT0
+                         net (fo=1, routed)           0.530     1.520    clk_100_raw
+    BUFGCTRL_X0Y16       BUFG (Prop_bufg_I_O)         0.029     1.549 r  clock_buffer/O
+                         net (fo=8654, routed)        0.835     2.383    system/core/frontend/dispatch/decode_stage/clk
+    SLICE_X42Y46         FDRE                                         r  system/core/frontend/dispatch/decode_stage/fifo_slots[0].packets_out_reg[0][common][trap_type][2]/C
+                         clock pessimism             -0.535     1.848    
+    SLICE_X42Y46         FDRE (Hold_fdre_C_D)         0.121     1.969    system/core/frontend/dispatch/decode_stage/fifo_slots[0].packets_out_reg[0][common][trap_type][2]
+  -------------------------------------------------------------------
+                         required time                         -1.969    
+                         arrival time                           2.086    
+  -------------------------------------------------------------------
+                         slack                                  0.116    
+
+Slack (MET) :             0.117ns  (arrival time - required time)
+  Source:                 system/core/backend/lanes[1].integer_lane.lane/gen_div.divider/stage[6].registered_stage.multiple_reg[7][7][18]/C
+                            (rising edge-triggered cell FDRE clocked by clk_100_raw  {rise@0.000ns fall@5.000ns period=10.000ns})
+  Destination:            system/core/backend/lanes[1].integer_lane.lane/gen_div.divider/stage[7].registered_stage.multiple_reg[8][7][18]/D
+                            (rising edge-triggered cell FDRE clocked by clk_100_raw  {rise@0.000ns fall@5.000ns period=10.000ns})
+  Path Group:             clk_100_raw
+  Path Type:              Hold (Min at Fast Process Corner)
+  Requirement:            0.000ns  (clk_100_raw rise@0.000ns - clk_100_raw rise@0.000ns)
+  Data Path Delay:        0.441ns  (logic 0.141ns (31.993%)  route 0.300ns (68.007%))
+  Logic Levels:           0  
+  Clock Path Skew:        0.264ns (DCD - SCD - CPR)
+    Destination Clock Delay (DCD):    2.463ns
+    Source Clock Delay      (SCD):    1.912ns
+    Clock Pessimism Removal (CPR):    0.287ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock clk_100_raw rise edge)
+                                                      0.000     0.000 r  
+    K4                                                0.000     0.000 r  clk_25 (IN)
+                         net (fo=0)                   0.000     0.000    clk_25
+    K4                   IBUF (Prop_ibuf_I_O)         0.269     0.269 r  clk_25_IBUF_inst/O
+                         net (fo=1, routed)           0.440     0.709    clk_25_IBUF
+    MMCME2_ADV_X1Y1      MMCME2_ADV (Prop_mmcme2_adv_CLKIN1_CLKOUT0)
+                                                      0.050     0.759 r  mmcm/CLKOUT0
+                         net (fo=1, routed)           0.486     1.245    clk_100_raw
+    BUFGCTRL_X0Y16       BUFG (Prop_bufg_I_O)         0.026     1.271 r  clock_buffer/O
+                         net (fo=8654, routed)        0.641     1.912    system/core/backend/lanes[1].integer_lane.lane/gen_div.divider/clk
+    SLICE_X31Y106        FDRE                                         r  system/core/backend/lanes[1].integer_lane.lane/gen_div.divider/stage[6].registered_stage.multiple_reg[7][7][18]/C
+  -------------------------------------------------------------------    -------------------
+    SLICE_X31Y106        FDRE (Prop_fdre_C_Q)         0.141     2.053 r  system/core/backend/lanes[1].integer_lane.lane/gen_div.divider/stage[6].registered_stage.multiple_reg[7][7][18]/Q
+                         net (fo=2, routed)           0.300     2.353    system/core/backend/lanes[1].integer_lane.lane/gen_div.divider/stage[6].registered_stage.multiple_reg[7][7]_186[18]
+    SLICE_X36Y106        FDRE                                         r  system/core/backend/lanes[1].integer_lane.lane/gen_div.divider/stage[7].registered_stage.multiple_reg[8][7][18]/D
+  -------------------------------------------------------------------    -------------------
+
+                         (clock clk_100_raw rise edge)
+                                                      0.000     0.000 r  
+    K4                                                0.000     0.000 r  clk_25 (IN)
+                         net (fo=0)                   0.000     0.000    clk_25
+    K4                   IBUF (Prop_ibuf_I_O)         0.457     0.457 r  clk_25_IBUF_inst/O
+                         net (fo=1, routed)           0.480     0.937    clk_25_IBUF
+    MMCME2_ADV_X1Y1      MMCME2_ADV (Prop_mmcme2_adv_CLKIN1_CLKOUT0)
+                                                      0.053     0.990 r  mmcm/CLKOUT0
+                         net (fo=1, routed)           0.530     1.520    clk_100_raw
+    BUFGCTRL_X0Y16       BUFG (Prop_bufg_I_O)         0.029     1.549 r  clock_buffer/O
+                         net (fo=8654, routed)        0.914     2.463    system/core/backend/lanes[1].integer_lane.lane/gen_div.divider/clk
+    SLICE_X36Y106        FDRE                                         r  system/core/backend/lanes[1].integer_lane.lane/gen_div.divider/stage[7].registered_stage.multiple_reg[8][7][18]/C
+                         clock pessimism             -0.287     2.176    
+    SLICE_X36Y106        FDRE (Hold_fdre_C_D)         0.060     2.236    system/core/backend/lanes[1].integer_lane.lane/gen_div.divider/stage[7].registered_stage.multiple_reg[8][7][18]
+  -------------------------------------------------------------------
+                         required time                         -2.236    
+                         arrival time                           2.353    
+  -------------------------------------------------------------------
+                         slack                                  0.117    
+
+Slack (MET) :             0.117ns  (arrival time - required time)
+  Source:                 system/core/frontend/dispatch/decode_stage/fifo_slots[0].packets_out_reg[0][common][immediate][3]/C
+                            (rising edge-triggered cell FDRE clocked by clk_100_raw  {rise@0.000ns fall@5.000ns period=10.000ns})
+  Destination:            system/core/frontend/lane_inputs[1].decoder_packet_reg[1][common][immediate][3]/D
+                            (rising edge-triggered cell FDRE clocked by clk_100_raw  {rise@0.000ns fall@5.000ns period=10.000ns})
+  Path Group:             clk_100_raw
+  Path Type:              Hold (Min at Fast Process Corner)
+  Requirement:            0.000ns  (clk_100_raw rise@0.000ns - clk_100_raw rise@0.000ns)
+  Data Path Delay:        0.472ns  (logic 0.186ns (39.427%)  route 0.286ns (60.573%))
+  Logic Levels:           1  (LUT3=1)
+  Clock Path Skew:        0.263ns (DCD - SCD - CPR)
+    Destination Clock Delay (DCD):    2.376ns
+    Source Clock Delay      (SCD):    1.831ns
+    Clock Pessimism Removal (CPR):    0.283ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock clk_100_raw rise edge)
+                                                      0.000     0.000 r  
+    K4                                                0.000     0.000 r  clk_25 (IN)
+                         net (fo=0)                   0.000     0.000    clk_25
+    K4                   IBUF (Prop_ibuf_I_O)         0.269     0.269 r  clk_25_IBUF_inst/O
+                         net (fo=1, routed)           0.440     0.709    clk_25_IBUF
+    MMCME2_ADV_X1Y1      MMCME2_ADV (Prop_mmcme2_adv_CLKIN1_CLKOUT0)
+                                                      0.050     0.759 r  mmcm/CLKOUT0
+                         net (fo=1, routed)           0.486     1.245    clk_100_raw
+    BUFGCTRL_X0Y16       BUFG (Prop_bufg_I_O)         0.026     1.271 r  clock_buffer/O
+                         net (fo=8654, routed)        0.560     1.831    system/core/frontend/dispatch/decode_stage/clk
+    SLICE_X41Y52         FDRE                                         r  system/core/frontend/dispatch/decode_stage/fifo_slots[0].packets_out_reg[0][common][immediate][3]/C
+  -------------------------------------------------------------------    -------------------
+    SLICE_X41Y52         FDRE (Prop_fdre_C_Q)         0.141     1.972 r  system/core/frontend/dispatch/decode_stage/fifo_slots[0].packets_out_reg[0][common][immediate][3]/Q
+                         net (fo=4, routed)           0.286     2.257    system/core/frontend/dispatch/decode_stage/packets_out[0][common][immediate][3]
+    SLICE_X33Y53         LUT3 (Prop_lut3_I0_O)        0.045     2.302 r  system/core/frontend/dispatch/decode_stage/lane_inputs[1].decoder_packet[1][common][immediate][3]_i_1/O
+                         net (fo=1, routed)           0.000     2.302    system/core/frontend/dispatch_packet[1][common][immediate][3]
+    SLICE_X33Y53         FDRE                                         r  system/core/frontend/lane_inputs[1].decoder_packet_reg[1][common][immediate][3]/D
+  -------------------------------------------------------------------    -------------------
+
+                         (clock clk_100_raw rise edge)
+                                                      0.000     0.000 r  
+    K4                                                0.000     0.000 r  clk_25 (IN)
+                         net (fo=0)                   0.000     0.000    clk_25
+    K4                   IBUF (Prop_ibuf_I_O)         0.457     0.457 r  clk_25_IBUF_inst/O
+                         net (fo=1, routed)           0.480     0.937    clk_25_IBUF
+    MMCME2_ADV_X1Y1      MMCME2_ADV (Prop_mmcme2_adv_CLKIN1_CLKOUT0)
+                                                      0.053     0.990 r  mmcm/CLKOUT0
+                         net (fo=1, routed)           0.530     1.520    clk_100_raw
+    BUFGCTRL_X0Y16       BUFG (Prop_bufg_I_O)         0.029     1.549 r  clock_buffer/O
+                         net (fo=8654, routed)        0.827     2.376    system/core/frontend/clk
+    SLICE_X33Y53         FDRE                                         r  system/core/frontend/lane_inputs[1].decoder_packet_reg[1][common][immediate][3]/C
+                         clock pessimism             -0.283     2.093    
+    SLICE_X33Y53         FDRE (Hold_fdre_C_D)         0.092     2.185    system/core/frontend/lane_inputs[1].decoder_packet_reg[1][common][immediate][3]
+  -------------------------------------------------------------------
+                         required time                         -2.185    
+                         arrival time                           2.302    
+  -------------------------------------------------------------------
+                         slack                                  0.117    
+
+
+
+

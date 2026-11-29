@@ -4,9 +4,12 @@
 // which reads them from Core/Package/Parameters.sv.
 //
 // Address map (Core/SystemTop.sv):
-//   [0x000, 0x100)          CLINT
-//   [0x100, RAM_BASE)       UART (registers only, no serial hardware yet)
-//   [RAM_BASE, RAM_END)     RAM (code and data share it)
+//   [RAM_BASE, RAM_END)     RAM (code and data share it; RAM_BASE = 0)
+//   0x80000000              CLINT (address bit 31 set, bit 8 clear)
+//   0x80000100              UART  (address bit 31 set, bit 8 set; 8N1,
+//                           BAUD_DIV resets to 16)
+//   0x800001F4..0x800001FC  UART alias words the UART ignores; the sim
+//                           harnesses watch them for benchmark exit
 //   anything else           access fault
 #pragma once
 
@@ -29,23 +32,28 @@
 
 // CLINT (Core/Peripherals/CLINT.sv). Same semantics as the RISC-V ACLINT;
 // the offsets are compacted to fit the device window.
-#define CLINT_BASE       0x000u
+#define CLINT_BASE       0x80000000u
 #define CLINT_MSIP       REG32(CLINT_BASE + 0x00) // bit 0: software interrupt pending
 #define CLINT_MTIMECMP   REG32(CLINT_BASE + 0x08) // timer compare, low word
 #define CLINT_MTIMECMPH  REG32(CLINT_BASE + 0x0C) // timer compare, high word
 #define CLINT_MTIME      REG32(CLINT_BASE + 0x10) // time, low word (counts clock cycles)
 #define CLINT_MTIMEH     REG32(CLINT_BASE + 0x14) // time, high word
 
+// Core clock in the paced UART sim (sim/uart/main.cpp cpu_hz). mtime counts
+// these cycles, so set_interval(CPU_HZ) ticks once per second.
+#define CPU_HZ 100000u
+
 // Counts delivered timer interrupts. One tick is one CPU cycle.
 extern volatile uint32_t seconds;
 void set_interval(uint64_t cycles); // Zero disables timer interrupts.
 
 // UART (Core/Peripherals/UART.sv). Low byte of each register is used.
-#define UART_BASE        0x100u
-#define UART_TX_DATA     REG32(UART_BASE + 0x00)  // write-only: byte to send
+#define UART_BASE        0x80000100u
+#define UART_TX_DATA     REG32(UART_BASE + 0x00)  // read/write: byte to send
 #define UART_TX_BUSY     REG32(UART_BASE + 0x04)  // read-only: 1 while sending
 #define UART_RX_DATA     REG32(UART_BASE + 0x08)  // read-only: received byte (reading clears RX_READY)
 #define UART_RX_READY    REG32(UART_BASE + 0x0C)  // read-only: 1 when a byte is waiting
+#define UART_BAUD_DIV    REG32(UART_BASE + 0x10)  // read/write: clock divider for baud rate
 
 // ---------------------------------------------------------------------------
 // CSRs

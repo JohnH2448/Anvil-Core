@@ -16,6 +16,8 @@ module Issuer
     input LaneType_ lane_types_out [ISSUE_WIDTH-1:0],
     input logic packets_valid [ISSUE_WIDTH-1:0],
     input logic group_raw [ISSUE_WIDTH-1:0],
+    input logic slice_rs1 [ISSUE_WIDTH-1:0], // Slice bypass operands (Decode)
+    input logic slice_rs2 [ISSUE_WIDTH-1:0],
     input logic group_resource_bad [ISSUE_WIDTH-1:0],
     input logic operands_ready [ISSUE_WIDTH-1:0],
     input logic [ISSUE_WIDTH-1:0] rs1_buffer_match [ISSUE_WIDTH-1:0],
@@ -51,10 +53,7 @@ module Issuer
     output logic op_write [ISSUE_WIDTH-1:0], // Accepted nonzero integer destination write.
     output logic raw_write [ISSUE_WIDTH-1:0],
     output logic [AGE_WIDTH-1:0] op_age [ISSUE_WIDTH-1:0],
-    output DecodeCapability_ op_type [ISSUE_WIDTH-1:0],
-
-    // Serial Lane Status Bit
-    input logic serial_active
+    output DecodeCapability_ op_type [ISSUE_WIDTH-1:0]
 );
 
     // One advancing-cycle write buffer. Invalid slots need no payload reset.
@@ -169,12 +168,10 @@ module Issuer
     // Registered lookahead drives readiness; corrected producer metadata now feeds
     // forwarding payload only, independently of acceptance.
     IssueContract issue_contract (
-        .lane_types(lane_types_out),
         .packets_valid(packets_valid),
         .group_raw(group_raw),
         .group_resource_bad(group_resource_bad),
         .operands_ready(operands_ready),
-        .serial_active(serial_active),
         .issue_good(issue_good)
     );
 
@@ -194,6 +191,8 @@ module Issuer
             issuer_packet_internal[i].read_reg_file_2 = rs2_index_corrected[i] >= (EXECUTION_UNROLL+1); // in reg file next cycle
             issuer_packet_internal[i].use_bypass_2 = (rs2_index_corrected[i] == 0); // already gated by issue contract on bad cases
 
+            issuer_packet_internal[i].slice_1 = SLICE_BYPASS_ON && slice_rs1[i];
+            issuer_packet_internal[i].slice_2 = SLICE_BYPASS_ON && slice_rs2[i];
 
         end
     end
@@ -314,10 +313,13 @@ module Issuer
             for (int index = 0; index <= EXECUTION_UNROLL; index++)
                 watch[lane][index] = 1'b0;
         for (int lane = 1; lane <= INTEGER_LANE_COUNT + MEMORY_LANE_COUNT; lane++) begin
+            // A slice-bypassed operand never waits: it is produced alongside it.
             need_1 = accept_raw[lane] && decoder_packet[lane].common.rs1_valid &&
-                !issuer_packet[lane].read_reg_file_1 && !(ENABLE_BYPASS && issuer_packet[lane].use_bypass_1);
+                !issuer_packet[lane].read_reg_file_1 && !(ENABLE_BYPASS && issuer_packet[lane].use_bypass_1) &&
+                !(SLICE_BYPASS_ON && issuer_packet[lane].slice_1);
             need_2 = accept_raw[lane] && decoder_packet[lane].common.rs2_valid &&
-                !issuer_packet[lane].read_reg_file_2 && !(ENABLE_BYPASS && issuer_packet[lane].use_bypass_2);
+                !issuer_packet[lane].read_reg_file_2 && !(ENABLE_BYPASS && issuer_packet[lane].use_bypass_2) &&
+                !(SLICE_BYPASS_ON && issuer_packet[lane].slice_2);
             for (int producer = 1; producer <= INTEGER_LANE_COUNT + MEMORY_LANE_COUNT; producer++) begin
                 for (int index = 1; index <= EXECUTION_UNROLL; index++) begin
                     if (forward_slot_dynamic(producer, index)) begin
@@ -354,8 +356,9 @@ module Issuer
             // This table tracks integer registers; FP writes must not alias x registers.
             // Contract success guarantees allocation for supported widths.
             // Only lane payload waits for allocation; write enable does not.
-            issue_write[slot] = issue_good[slot] && !reset && !stall && !redirect_taken &&
-                writes_integer_producer(packets_out[slot]);
+            // Reset, redirect and stall are applied by the op_write/raw_write
+            // flops themselves.
+            issue_write[slot] = issue_good[slot] && writes_integer_producer(packets_out[slot]);
         end
 
     end

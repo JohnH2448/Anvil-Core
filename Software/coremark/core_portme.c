@@ -21,11 +21,11 @@ Original Author: Shay Gal-on
 
 /* Anvil-Core port: no console, so output is dropped. The result goes to the
    simulation exit markers in portable_fini (sim/coremark/CoreMarkTop.sv):
-   stores into the unused part of the UART window [0x110, RAM_BASE), which
-   the Crossbar accepts and the UART ignores. */
-#define EXIT_ITERATIONS REG32(0x1F4)
-#define EXIT_CYCLES     REG32(0x1F8)
-#define EXIT_STATUS     REG32(0x1FC) /* written last: 1 = CRCs pass, 2 = fail */
+   stores to UART alias words 0x800001F4..0x800001FC (UART offsets 5-7),
+   which the UART ignores. */
+#define EXIT_ITERATIONS REG32(0x800001F4)
+#define EXIT_CYCLES     REG32(0x800001F8)
+#define EXIT_STATUS     REG32(0x800001FC) /* written last: 1 = CRCs pass, 2 = fail */
 
 /* Set by core_main.c after the CRC checks, before the 10-second rule adds
    its own error (always hit in simulation). */

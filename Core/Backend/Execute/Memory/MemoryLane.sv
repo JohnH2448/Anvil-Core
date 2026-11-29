@@ -7,10 +7,7 @@ module MemoryLane
     parameter unsigned IS_MEMORY = 1,
     parameter unsigned IS_FLOAT = 1,
     parameter unsigned IS_ATOMIC = 1,
-    parameter bit REGISTERED_INPUT = 1'b0,
-    parameter unsigned LANE_ID = 0, // 0 is first
-    parameter logic FLOAT_FORWARD_POINT_MATRIX [TOTAL_LANE_COUNT-1:0][EXECUTION_UNROLL:0] = '{default: '0},
-    parameter logic INT_FORWARD_POINT_MATRIX [TOTAL_LANE_COUNT-1:0][EXECUTION_UNROLL:0] = '{default: '0}
+    parameter unsigned LANE_ID = 0 // 0 is first
 )(
 
     // Standard Inputs
@@ -26,10 +23,16 @@ module MemoryLane
     // Integer Forwarding Inputs
     input logic [31:0] forward_data [TOTAL_LANE_COUNT-1:0][EXECUTION_UNROLL:0], // used by all valid int forward points
     input logic forward_ready [TOTAL_LANE_COUNT-1:0][EXECUTION_UNROLL:0], // tie all non iterative/memory points to 1 in top
+    // Early word forward (ENABLE_EARLY_WORD_FORWARD): forward_early marks the
+    // forward point whose word-load response is on early_data this cycle. The
+    // response enters each operand at the last mux level (timing).
+    input logic forward_early [TOTAL_LANE_COUNT-1:0][EXECUTION_UNROLL:0],
+    input logic [31:0] early_data,
 
     // Forwarding Outputs
     output logic [31:0] forward_data_out [EXECUTION_UNROLL:0],
     output logic forward_ready_out [EXECUTION_UNROLL:0],
+    output logic forward_early_out [EXECUTION_UNROLL:0], // early word on response_data
 
     // Bypass Inputs
     input logic [31:0] bypass_data [TOTAL_LANE_COUNT-1:0],
@@ -86,19 +89,16 @@ module MemoryLane
     output logic [3:0] request_mask,
     output logic request_write,
     output logic [1:0] request_size, // MemorySize_
-    // AGU-detected fault (misaligned or out of range): the request is still
-    // enqueued and completes through the LSU with an error, never on the bus.
+    // AGU-detected fault (misaligned or out of range) on a live request (after
+    // the same-cycle redirect squash). The request completes here with a trap
+    // and is never pending; the LSU locks against younger check-ins.
     output logic request_fault,
 
-    // Completion from the LSU: a load response, or (response_error) the
-    // completion of an AGU-faulting request, with garbage data. Posted stores
-    // get no completion.
+    // Completion from the LSU: a load response. Posted stores and faulting
+    // requests get no completion.
     input logic wb_trap, cancel_checkin,
-    input logic response_valid, response_error,
-    input logic [31:0] response_data,
-    // A load response for this lane is on the bus this cycle (returned
-    // without the trap kill, from flops): drives the early word forward.
-    input logic response_early
+    input logic response_valid,
+    input logic [31:0] response_data
 );
     // Reset Register
     logic reset_reg;
@@ -131,24 +131,10 @@ module MemoryLane
     // Issue only accepts operations this lane supports, so presence is the accept
     // flop alone. This keeps the packet decode out of operand_present and stall.
     wire input_valid = accept;
-    if (REGISTERED_INPUT) begin : frontend_capture
-        assign decoder_payload[0] = decoder_packet;
-        assign issuer_payload[0] = issuer_packet;
-        assign operand_present = input_valid;
-        assign valid_payload[0] = operand_present && !any_redirect && !recovery_flush;
-    end else begin : local_capture
-        logic captured_valid;
-        assign operand_present = captured_valid;
-        assign valid_payload[0] = operand_present && !any_redirect;
-        always_ff @(posedge clk) begin
-            if (reset_active) captured_valid <= 1'b0;
-            else if (!stall) captured_valid <= input_valid && !any_redirect;
-            if (!stall) begin
-                decoder_payload[0] <= decoder_packet;
-                issuer_payload[0] <= issuer_packet;
-            end
-        end
-    end
+    assign decoder_payload[0] = decoder_packet;
+    assign issuer_payload[0] = issuer_packet;
+    assign operand_present = input_valid;
+    assign valid_payload[0] = operand_present && !any_redirect && !recovery_flush;
 
     // A writeback trap clears every valid bit on its edge, stall or not.
     always_ff @(posedge clk) begin
@@ -168,22 +154,27 @@ module MemoryLane
     logic [31:0] forward_data_1;
     logic [31:0] forward_data_2;
     logic forward_ready_1, forward_ready_2;
+    logic forward_early_1, forward_early_2;
     always_comb begin
         forward_data_1 = 'x;
         forward_data_2 = 'x;
         forward_ready_1 = 1'bx; // Unmatched is structurally impossible.
         forward_ready_2 = 1'bx;
+        forward_early_1 = 1'bx;
+        forward_early_2 = 1'bx;
         for (int lane = 1; lane <= INTEGER_LANE_COUNT + MEMORY_LANE_COUNT; lane++) begin
             for (int index = 1; index <= EXECUTION_UNROLL; index++) begin
                 if (issuer_payload[0].forward_lane_1 == LANE_WIDTH'(lane) &&
                     (EXECUTION_UNROLL == 1 || issuer_payload[0].forward_index_1 == UNROLL_WIDTH'(index))) begin
                     forward_data_1 = forward_data[lane][index];
                     forward_ready_1 = forward_ready[lane][index];
+                    forward_early_1 = forward_early[lane][index];
                 end
                 if (issuer_payload[0].forward_lane_2 == LANE_WIDTH'(lane) &&
                     (EXECUTION_UNROLL == 1 || issuer_payload[0].forward_index_2 == UNROLL_WIDTH'(index))) begin
                     forward_data_2 = forward_data[lane][index];
                     forward_ready_2 = forward_ready[lane][index];
+                    forward_early_2 = forward_early[lane][index];
                 end
             end
         end
@@ -247,19 +238,22 @@ module MemoryLane
         // leaves their register numbers unspecified; neither may read garbage.
         if (!decoder_payload[0].common.rs1_valid) temp_source_1 = '0;
         if (!decoder_payload[0].common.rs2_valid) temp_source_2 = '0;
+        // Early word forward enters last (select from flops only).
+        if (ENABLE_EARLY_WORD_FORWARD && forward_early_1 && decoder_payload[0].common.rs1_valid &&
+            !issuer_payload[0].read_reg_file_1 && !(ENABLE_BYPASS && issuer_payload[0].use_bypass_1 != '0))
+            temp_source_1 = early_data;
+        if (ENABLE_EARLY_WORD_FORWARD && forward_early_2 && decoder_payload[0].common.rs2_valid &&
+            !issuer_payload[0].read_reg_file_2 && !(ENABLE_BYPASS && issuer_payload[0].use_bypass_2 != '0))
+            temp_source_2 = early_data;
     end
 
     // Operand Selection Stage
     logic [31:0] source_1;
     logic [31:0] source_2;
-    logic base_clear_q; // direct-send device check on the next source_1
     always_ff @(posedge clk) begin
         if (!stall) begin
             source_1 <= temp_source_1;
             source_2 <= temp_source_2;
-            base_clear_q <= !temp_source_1[31] &&
-                (temp_source_1 >= RAM_BASE + 32'd2048 ||
-                 (!decoder_payload[0].common.immediate[31] && temp_source_1 >= RAM_BASE));
         end
     end
 
@@ -281,30 +275,44 @@ module MemoryLane
     // Raw: before the same-cycle redirect squash, like request_candidate.
     logic sb_hit;
     logic [31:0] sb_load_data;
-    // AGU fault check, mirroring the bus: misaligned for its size (reserved
-    // size encoding included) or a word above MAX_MEMORY_ADDRESS. Every
+    // AGU fault check: misaligned for its size (reserved size encoding
+    // included) or a lower-half (RAM) word above MAX_MEMORY_ADDRESS. The
+    // device half (address[31]) has no range check (devices alias). Every
     // architectural memory trap is known here, so stores can be posted.
     logic agu_fault;
     Slot agu;
     Slot slots [EXECUTION_UNROLL:1];
+    // Slots hold the raw response word; loads are formatted (byte shift, sign or
+    // zero extension) when a slot is read, from its registered offset, size and
+    // sign_extend. Store-buffer hits are aligned words, already in final form.
+    function automatic logic [31:0] load_format(input Slot slot);
+        logic [31:0] shifted;
+        shifted = slot.data >> {slot.offset, 3'b000};
+        case (slot.size)
+            MEM_BYTE: return {{24{slot.sign_extend && shifted[7]}}, shifted[7:0]};
+            MEM_HALF: return {{16{slot.sign_extend && shifted[15]}}, shifted[15:0]};
+            MEM_WORD: return shifted;
+            default: return 'x;
+        endcase
+    endfunction
     Slot updated [EXECUTION_UNROLL:1];
     always_comb begin
         effective_address = source_1 + decoder_payload[1].common.immediate;
         agu.size = decoder_payload[1].memory.size;
         agu.store = decoder_payload[1].memory.operation == MEM_STORE;
-        // Memory traps are detected here (agu_fault) but delivered through the
-        // LSU as an error completion once every older request is out, so
-        // the LSU locks before any younger request reaches the bus. Decode never routes a
-        // frontend-trapped instruction to a memory lane.
-        agu.trap = 1'b0;
+        // Memory traps are detected and completed here (agu_fault): a faulting
+        // request is never pending, and the LSU locks against younger check-ins
+        // until the trap. Decode never routes a frontend-trapped instruction to
+        // a memory lane.
+        agu.trap = agu_fault;
         agu.valid = valid_payload[1] && !stage_2_flush;
         agu.offset = effective_address[1:0];
         // Defensive: a request presented during the LSU check-in lock is
         // canceled (a trap flush clears every older slot on the same edge).
         // A store-buffer hit completes here. A store is posted: it completes
         // once it enters the LSU, without waiting for its bus response (the bus
-        // has no errors). A faulting store waits for its error completion.
-        agu.done = cancel_checkin || sb_hit || (agu.store && !agu_fault);
+        // has no errors). A faulting request completes here with its trap.
+        agu.done = cancel_checkin || sb_hit || agu.store || agu_fault;
         agu.canceled = cancel_checkin;
         agu.ready = 1'b0;
         agu.pending = 1'b0;
@@ -324,10 +332,10 @@ module MemoryLane
             MEM_HALF: misaligned = effective_address[0];
             MEM_WORD: misaligned = effective_address[1:0] != 2'b00;
         endcase
-        agu_fault = misaligned || (!FULL_ADDRESS_SPACE &&
-            effective_address[31:2] > MAX_MEMORY_ADDRESS[31:2]);
+        agu_fault = misaligned || (!FULL_ADDRESS_SPACE && !effective_address[31] &&
+            effective_address[30:2] > MAX_MEMORY_ADDRESS[30:2]);
     end
-    assign request_fault = agu_fault;
+    assign request_fault = agu_fault && agu.valid;
 
     // ------------------------------------------------------------ store buffer
     // Shift register of the last STORE_BUFFER_DEPTH aligned word stores to RAM
@@ -362,8 +370,8 @@ module MemoryLane
             (agu.size == MEM_HALF && !agu.offset[0]) ||
             (agu.size == MEM_WORD && agu.offset == 2'b00);
         // The whole word lies in RAM (the bus would reject anything else).
-        wire in_ram = effective_address[31:2] >= RAM_BASE[31:2] &&
-            (FULL_ADDRESS_SPACE || effective_address[31:2] <= MAX_MEMORY_ADDRESS[31:2]);
+        wire in_ram = !effective_address[31] &&
+            (FULL_ADDRESS_SPACE || effective_address[30:2] <= MAX_MEMORY_ADDRESS[30:2]);
         wire usable = aligned && in_ram && !cancel_checkin;
 
         logic match;
@@ -457,27 +465,24 @@ module MemoryLane
         assign sb_load_data = 'x;
     end
 
-    assign request_valid = agu.valid && !reset_active && !sb_hit;
+    assign request_valid = agu.valid && !sb_hit && !agu_fault;
     // Independent of the same-cycle redirect. Redirect kills only the youngest
     // part of a group, so surviving candidates keep their candidate rank.
-    // Pre-squash and pre-hit (flops only). A store-buffer hit is retracted like a
-    // same-cycle squash: request_valid (pending) excludes it, so the LSU counts
-    // it in squashed and removes it next cycle; it is never sendable meanwhile.
-    assign request_candidate = valid_payload[1] && !reset_active;
-    // Direct send must never read a device (side effects on a dropped send).
-    // Decided from flops only (base register and immediate, no adder): the
-    // access cannot fall below RAM_BASE if the base is at least 2 KiB above it
-    // (any 12-bit offset) or the offset is non-negative and the base is in
-    // RAM. Bit 31 clear rules out wrap-around. Anything else uses the queue;
-    // a faulting (misaligned, out-of-range) direct load is discarded and the
-    // bus performs no access for it.
-    // Computed in the operand stage and registered with source_1 (timing).
-    wire base_clear_of_devices = base_clear_q;
-    assign request_present = valid_payload[1] && !reset_active;
-    assign request_early = valid_payload[1] && !reset_active &&
-        decoder_payload[1].memory.operation != MEM_STORE && base_clear_of_devices;
+    // Pre-squash and pre-hit (flops only). A store-buffer hit or an AGU fault is
+    // retracted like a same-cycle squash: request_valid (pending) excludes it,
+    // so the LSU counts it in squashed and removes it next cycle; it is never
+    // sendable meanwhile.
+    assign request_candidate = valid_payload[1];
+    // Any load may be sent directly (flops only). A direct send never reaches
+    // a device: the crossbar gates device enables on request_direct, and the
+    // LSU drops (absorbs and resends from the queue) a direct send whose
+    // address is in the device half. A faulting direct load reads RAM at
+    // most, which has no side effect; its response is discarded.
+    assign request_present = valid_payload[1];
+    assign request_early = valid_payload[1] &&
+        decoder_payload[1].memory.operation != MEM_STORE;
     assign request_age = agu.age;
-    // Full byte address plus size, so the bus can check alignment and range.
+    // Full byte address plus size.
     assign request_address = effective_address;
     assign request_size = agu.size;
     assign request_data = source_2 << {agu.offset, 3'b000};
@@ -497,22 +502,16 @@ module MemoryLane
     // Complete the current owner before shifting it, including under global stall.
     assign forward_data_out[0] = 'x;
     assign forward_ready_out[0] = 1'b0;
+    assign forward_early_out[0] = 1'b0;
     for (genvar i = 1; i <= EXECUTION_UNROLL; i++) begin : execution
-        logic [31:0] shifted;
-        assign shifted = response_data >> {slots[i].offset, 3'b000};
         wire pending = slots[i].valid && !slots[i].done;
         assign older_pending[i-1] = older_pending[i] || pending;
         always_comb begin
             updated[i] = slots[i];
             if (response_valid && pending && !older_pending[i]) begin
                 updated[i].done = 1'b1;
-                if (response_error) updated[i].trap = 1'b1; // AGU fault
-                case (slots[i].size)
-                    MEM_BYTE: updated[i].data = {{24{slots[i].sign_extend && shifted[7]}}, shifted[7:0]};
-                    MEM_HALF: updated[i].data = {{16{slots[i].sign_extend && shifted[15]}}, shifted[15:0]};
-                    MEM_WORD: updated[i].data = shifted;
-                    default: updated[i].data = 'x;
-                endcase
+                // Raw word: formatting happens at the slot's readers.
+                updated[i].data = response_data;
             end
         end
         Slot incoming, next_slot;
@@ -534,24 +533,32 @@ module MemoryLane
             shifted_in.pending = shifted_in.valid && !shifted_in.done;
             next_slot = stall ? held : shifted_in;
         end
+        // Only the control bits are cleared; the data fields load freely.
         always_ff @(posedge clk) begin
+            slots[i] <= next_slot;
             if (reset_active || wb_trap) begin
                 slots[i].valid <= 1'b0;
                 slots[i].ready <= 1'b0;
                 slots[i].pending <= 1'b0;
-            end else slots[i] <= next_slot;
+            end
         end
-        // Early forward (load-to-use): in the cycle an aligned word load's
-        // response arrives, consumers take the raw bus word, one cycle before
-        // the slot registers it. Word only, so there is no shift or sign
-        // extension on this path; sub-word loads forward from the slot. The
-        // ready term is flops through a few gates (no trap kill: a trap cycle
-        // flushes everything anyway).
-        wire early_word = response_early && pending && !older_pending[i] &&
-            !slots[i].store && slots[i].rd_valid &&
-            slots[i].size == MEM_WORD && slots[i].offset == 2'b00;
-        assign forward_data_out[i] = early_word ? response_data : slots[i].data;
-        assign forward_ready_out[i] = slots[i].ready || early_word;
+        // Loads forward from the registered slot: the bus response is latched
+        // raw first, keeping BRAM/crossbar output and the formatting off the
+        // same path. With ENABLE_EARLY_WORD_FORWARD, a word load (offset 0,
+        // no formatting) is also ready the cycle its response arrives, one
+        // cycle before its slot: forward_early_out flags it, and consumers take
+        // the raw bus word (early_data) at their last operand mux level. A
+        // faulting load is done from the AGU, so it is never pending here.
+        assign forward_data_out[i] = load_format(slots[i]);
+        if (ENABLE_EARLY_WORD_FORWARD) begin : early_forward
+            wire early_word = response_valid && pending && !older_pending[i] &&
+                slots[i].size == MEM_WORD && !slots[i].store && slots[i].rd_valid;
+            assign forward_early_out[i] = early_word;
+            assign forward_ready_out[i] = slots[i].ready || early_word;
+        end else begin : slot_forward
+            assign forward_early_out[i] = 1'b0;
+            assign forward_ready_out[i] = slots[i].ready;
+        end
     end
 
     Slot last;
@@ -561,7 +568,7 @@ module MemoryLane
     // condition is operand_present && operand_stall.
     // Unfinished memory operation at the final slot, as a direct flop.
     assign iteration_stall_out = last.pending;
-    assign result_data = last.data;
+    assign result_data = load_format(last);
     assign result_destination = last.rd;
     assign result_age = last.age;
     assign result_pending = last.pending;
@@ -571,8 +578,8 @@ module MemoryLane
     assign result_trap_type = last_misaligned ? (last.store ? MISALIGNED_STORE : MISALIGNED_LOAD) :
         (last.store ? STORE_ACCESS_FAULT : LOAD_ACCESS_FAULT);
     assign result_pc = last.pc;
-    // A trap asserts only once its request has completed through the LSU, so
-    // the LSU flush never drops the completion this slot is waiting for.
+    // A faulting request is done from the AGU on; done is kept in the term for
+    // canceled check-ins.
     assign result_trap = last.valid && last.done && !last.canceled && last.trap;
     // A completed load with rd and no trap.
     assign result_ready = last.ready && !last.canceled && !last.trap;

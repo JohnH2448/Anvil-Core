@@ -8,7 +8,7 @@ See [frontend architecture and timing history](../ARCHITECTURE_HISTORY.md) for t
 
 **Current operand eligibility:** Decode registers next-cycle operands_ready for
 consume-zero/one/two outcomes, including the new write buffer each outcome implies.
-IssueContract uses that bit with structural flags, validity and live serial_active;
+IssueContract uses that bit with structural flags and validity;
 its former producer-readiness/bypass checks now reside in Decode. Full producer
 correction remains on forwarding payload only. Earlier descriptions of combinational
 Issue readiness are superseded by this lookahead experiment.
@@ -82,6 +82,17 @@ The current issuer supports widths one and two. Its readiness prefix and lane
 allocator must agree on the consumed count. Same-group RAW dependencies prevent
 a consumer from issuing alongside its producer; the buffered correction supplies the
 new producer next cycle, before readiness is evaluated again.
+
+Exception, with `ENABLE_SLICE_BYPASS` (derived `SLICE_BYPASS_ON`: dual issue
+and ALUs on integer lanes 1 and 2): an integer-writing ALU op followed by a
+dependent ALU op in the same group issues as a pair. The allocator always
+places them older -> lane 1, younger -> lane 2. Decode drops that pair's RAW
+flag, registers `slice_rs1`/`slice_rs2` for the younger operands that match,
+and treats them as ready. Issue carries them as `IssuerPacket_.slice_1/2` and
+keeps them out of the watch bits. Lane 2's ALU muxes lane 1's execute-stage ALU
+result into those inputs in the same cycle.
+A slice-bypassed writer is never index-0 bypass ready (`candidate_bypass_ready`):
+its consumers issue one cycle later against its index-1 forward.
 
 This remains an integer producer table. Floating-register writes do not update
 it; floating dependency tracking (including rs3) remains unimplemented. The backend sends the oldest advancing redirect directly to the fetch PC and registers the recovery pulse for Dispatch. During the next cycle the frontend flushes. The CAM discards group zero and retains writers through the redirecting slot in group one. Survivors advance with execution or hold on independent backpressure.
@@ -441,8 +452,8 @@ resolves occupancy, source validity and flush independently. issue_consumed dire
 selects the final hazard bits into registers alongside the next group's packets. Shifting out
 an older packet therefore removes that pair's hazard; refills recompute the new
 pair even during global stall. Slot zero has no pair hazard. Reset/redirect clear
-the flags with validity. IssueContract consumes these registered flags while live
-serial_active and producer-dependent readiness/bypass remain combinational in Issue.
+the flags with validity. IssueContract consumes these registered flags while
+producer-dependent readiness/bypass remain combinational in Issue.
 Register-bank and operand/destination-valid qualification preserve the existing
 RAW semantics; this does not add rs3 or floating producer-table tracking.
 
@@ -586,7 +597,8 @@ next pass, recording failures.txt. Native crashes still require restarting Vivad
 Compare all saved setup/hold reports; the last result is not necessarily best.
 
 Main OOC constraints model reset input arrival as min=max=1.000 ns. This is an
-external timing assumption, not inserted delay; serial_active retains min=0/max=1.
+external timing assumption, not inserted delay. (serial_active was removed
+2026-11-28; it was tied low.)
 
 InstructionMemory response words and halfword alignment capture without reset;
 reset clears only fetch_valid. Queue reset/validity prevents consuming invalid

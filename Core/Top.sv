@@ -24,6 +24,7 @@ module CoreTop
     // Ordered integer data-memory bus. Stores also receive a response. No
     // errors: memory traps are detected in the AGU.
     output logic request_valid, request_write,
+    output logic request_direct, // direct send: crossbar blocks devices
     output logic [31:0] request_address, request_data,
     output logic [3:0] request_mask,
     output logic [1:0] request_size, // MemorySize_
@@ -40,6 +41,9 @@ module CoreTop
     logic [AGE_WIDTH-1:0] redirect_slot;
     logic redirect_advanced, redirect_trap;
     logic [31:0] redirect_pc;
+    // Redirect target above the trimmed fetch PC range (device half, or RAM
+    // beyond MAX_MEMORY_ADDRESS). The frontend only sees this fault bit.
+    wire redirect_fault = (redirect_pc >> FETCH_PC_WIDTH) != '0;
     Enumerations::TrapType_ interrupt_request;
     // GShare training: BackendTop flops straight into the predictor.
     logic train_valid [BRU_LANE_COUNT-1:0], train_taken [BRU_LANE_COUNT-1:0];
@@ -50,8 +54,7 @@ module CoreTop
     FrontendTop frontend (
         .clk, .reset,
         .fetch_request, .fetch_address, .fetch_data, .fetch_valid, .stall,
-        .redirect_fetch, .redirect_taken, .redirect_pc, .redirect_slot, .redirect_advanced, .redirect_trap, .interrupt_request,
-        .serial_active(1'b0),
+        .redirect_fetch, .redirect_taken, .redirect_pc, .redirect_fault, .redirect_slot, .redirect_advanced, .redirect_trap, .interrupt_request,
         .train_valid, .train_taken, .train_age, .train_pht, .redirect_ras,
         .decoder_packet, .issuer_packet, .accept_vector, .watch
     );
@@ -62,7 +65,7 @@ module CoreTop
         .redirect_fetch, .redirect_taken, .redirect_pc, .redirect_slot, .redirect_advanced, .redirect_trap, .result_trap(), .trap(),
         .train_valid, .train_taken, .train_age, .train_pht, .redirect_ras,
         .interrupt, .interrupt_type, .interrupt_request, .time_value, .timer_pending, .software_pending,
-        .request_valid, .request_write, .request_address, .request_data,
+        .request_valid, .request_write, .request_direct, .request_address, .request_data,
         .request_mask, .request_size, .request_ready, .response_valid,
         .response_data, .response_ready
     );

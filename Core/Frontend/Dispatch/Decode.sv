@@ -44,6 +44,9 @@ module DecodeStage
     output LaneType_ lane_types_out [ISSUE_WIDTH-1:0],
     output logic packets_valid [ISSUE_WIDTH-1:0],
     output logic group_raw [ISSUE_WIDTH-1:0],
+    // Slice bypass: operand comes from the older same-group ALU op (lane 1 ALU).
+    output logic slice_rs1 [ISSUE_WIDTH-1:0],
+    output logic slice_rs2 [ISSUE_WIDTH-1:0],
     output logic group_resource_bad [ISSUE_WIDTH-1:0],
     output logic operands_ready [ISSUE_WIDTH-1:0],
     output logic [ISSUE_WIDTH-1:0] rs1_buffer_match [ISSUE_WIDTH-1:0],
@@ -294,6 +297,14 @@ module DecodeStage
     logic [2:0] retained_usage [ISSUE_WIDTH];
     logic [2:0] structural_usage [SOURCE_COUNT];
     logic pair_raw [SOURCE_COUNT][SOURCE_COUNT];
+    // Slice bypass (SLICE_BYPASS_ON): older is an integer-writing ALU op and
+    // younger an ALU op, so every RAW between them is on an integer operand
+    // and is served by lane 1's ALU result in lane 2's execute cycle.
+    // pair_slice_kind drops the pair's RAW block; pair_slice_1/2 mark which
+    // younger operands take the slice.
+    logic pair_slice_kind [SOURCE_COUNT][SOURCE_COUNT];
+    logic pair_slice_1 [SOURCE_COUNT][SOURCE_COUNT];
+    logic pair_slice_2 [SOURCE_COUNT][SOURCE_COUNT];
     for (genvar source_slot = 0; source_slot < ISSUE_WIDTH; source_slot++) begin : structural_sources_gen
         assign structural_usage[source_slot] = retained_usage[source_slot];
         assign structural_usage[ISSUE_WIDTH + source_slot] =
@@ -385,9 +396,28 @@ module DecodeStage
                      (structural_usage[younger][1] &&
                       structural_sources[older].common.rd == structural_sources[younger].common.rs2 &&
                       structural_sources[older].common.rd_float == structural_sources[younger].common.rs2_float));
+                if (SLICE_BYPASS_ON) begin : slice
+                    assign pair_slice_kind[older][younger] =
+                        structural_sources[older].common.capability == CAP_ALU &&
+                        writes_integer_producer(structural_sources[older]) &&
+                        structural_sources[younger].common.capability == CAP_ALU;
+                    assign pair_slice_1[older][younger] = pair_slice_kind[older][younger] &&
+                        structural_usage[younger][0] && !structural_sources[younger].common.rs1_float &&
+                        structural_sources[older].common.rd == structural_sources[younger].common.rs1;
+                    assign pair_slice_2[older][younger] = pair_slice_kind[older][younger] &&
+                        structural_usage[younger][1] && !structural_sources[younger].common.rs2_float &&
+                        structural_sources[older].common.rd == structural_sources[younger].common.rs2;
+                end else begin : no_slice
+                    assign pair_slice_kind[older][younger] = 1'b0;
+                    assign pair_slice_1[older][younger] = 1'b0;
+                    assign pair_slice_2[older][younger] = 1'b0;
+                end
             end else begin : unordered_pair
                 assign pair_resource_bad[older][younger] = 1'b0;
                 assign pair_raw[older][younger] = 1'b0;
+                assign pair_slice_kind[older][younger] = 1'b0;
+                assign pair_slice_1[older][younger] = 1'b0;
+                assign pair_slice_2[older][younger] = 1'b0;
             end
         end
     end
@@ -415,7 +445,7 @@ module DecodeStage
     logic buffered_capture_ready [ISSUE_WIDTH];
     for (genvar writer = 0; writer < ISSUE_WIDTH; writer++) begin : buffered_readiness
         assign buffered_capture_ready[writer] = producer_capture_ready(UNROLLED_W'(0),
-            op_type[writer], EXECUTION_UNROLL, DIVIDER_AUTO_PIPE);
+            op_type[writer], EXECUTION_UNROLL);
     end
     typedef struct packed {
         logic matched;
@@ -447,11 +477,18 @@ module DecodeStage
         // Sole source of index-zero (bypass) eligibility. Shifts and compares
         // are included only with ENABLE_SHIFT_BYPASS / ENABLE_COMPARE_BYPASS;
         // otherwise they wait for the index-one registered forward.
+        // A slice-bypassed writer (lane 2, ALU fed by lane 1's ALU) is never
+        // bypassed: consumers wait one cycle for its index-one forward, so no
+        // ALU -> ALU -> operand-latch chain exists.
         assign candidate_bypass_ready[writer] = ENABLE_BYPASS &&
             packets_out[writer].common.capability == CAP_ALU &&
-            alu_bypassable(packets_out[writer].alu.operation);
+            alu_bypassable(packets_out[writer].alu.operation) &&
+            !(SLICE_BYPASS_ON && (slice_rs1[writer] || slice_rs2[writer]));
     end
-    logic source_ready_by_pop [ISSUE_WIDTH+1][SOURCE_COUNT];
+    // Per-operand readiness (valid-qualified); the slice bypass may override
+    // either operand per pair, so the two are combined after pair selection.
+    logic source_ready_1_by_pop [ISSUE_WIDTH+1][SOURCE_COUNT];
+    logic source_ready_2_by_pop [ISSUE_WIDTH+1][SOURCE_COUNT];
     for (genvar source_slot = 0; source_slot < SOURCE_COUNT; source_slot++) begin : readiness_sources
         logic snapshot_rs1_ready, snapshot_rs2_ready;
         WriterReadiness_ buffered_1, buffered_2;
@@ -464,10 +501,10 @@ module DecodeStage
         if (source_slot < ISSUE_WIDTH) begin : retained
             assign snapshot_rs1_ready = rf_only_1 ?
                 (rs1_index_out[source_slot] >= EXECUTION_UNROLL+1) : producer_capture_ready(rs1_index_out[source_slot],
-                rs1_capability_out[source_slot], EXECUTION_UNROLL, DIVIDER_AUTO_PIPE);
+                rs1_capability_out[source_slot], EXECUTION_UNROLL);
             assign snapshot_rs2_ready = rf_only_2 ?
                 (rs2_index_out[source_slot] >= EXECUTION_UNROLL+1) : producer_capture_ready(rs2_index_out[source_slot],
-                rs2_capability_out[source_slot], EXECUTION_UNROLL, DIVIDER_AUTO_PIPE);
+                rs2_capability_out[source_slot], EXECUTION_UNROLL);
         end else begin : fresh
             assign snapshot_rs1_ready = rf_only_1 ?
                 (rs1_index[source_slot - ISSUE_WIDTH] >= EXECUTION_UNROLL+1) : rs1_capture_ready[source_slot - ISSUE_WIDTH];
@@ -495,9 +532,10 @@ module DecodeStage
                 // Resolve writer priority independently of the late CAM result.
                 ready_1 = writer_1.matched ? writer_1.ready : snapshot_rs1_ready;
                 ready_2 = writer_2.matched ? writer_2.ready : snapshot_rs2_ready;
-                source_ready_by_pop[consumed][source_slot] =
-                    (!structural_sources[source_slot].common.rs1_valid || ready_1) &&
-                    (!structural_sources[source_slot].common.rs2_valid || ready_2);
+                source_ready_1_by_pop[consumed][source_slot] =
+                    !structural_sources[source_slot].common.rs1_valid || ready_1;
+                source_ready_2_by_pop[consumed][source_slot] =
+                    !structural_sources[source_slot].common.rs2_valid || ready_2;
             end
         end
     end
@@ -517,6 +555,7 @@ module DecodeStage
         PacketChoice_ early_packet, selected_packet;
         OperandProducers_ producer_outcomes [ISSUE_WIDTH+1];
         logic [ISSUE_WIDTH:0] raw_candidates, resource_candidates;
+        logic [ISSUE_WIDTH:0] slice_1_candidates, slice_2_candidates;
         logic [ISSUE_WIDTH:0] ready_candidates;
 
         // Combinational source choices only; no candidate packet bank is stored.
@@ -620,6 +659,8 @@ module DecodeStage
             always_comb begin
                 raw_candidates[consumed] = 1'b0;
                 resource_candidates[consumed] = 1'b0;
+                slice_1_candidates[consumed] = 1'b0;
+                slice_2_candidates[consumed] = 1'b0;
                 for (int empty = 0; empty <= ISSUE_WIDTH - consumed; empty++) begin
                     // Constant after unrolling: retained suffix followed by refill.
                     for (int older_slot = 0; older_slot < destination; older_slot++) begin
@@ -634,7 +675,11 @@ module DecodeStage
                             pair_resource_bad[older][younger];
                         raw_candidates[consumed] |= empty_slots == COUNT_W'(empty) &&
                             structural_valid[older] && structural_valid[younger] &&
-                            pair_raw[older][younger];
+                            pair_raw[older][younger] && !pair_slice_kind[older][younger];
+                        slice_1_candidates[consumed] |= empty_slots == COUNT_W'(empty) &&
+                            structural_valid[older] && pair_slice_1[older][younger];
+                        slice_2_candidates[consumed] |= empty_slots == COUNT_W'(empty) &&
+                            structural_valid[older] && pair_slice_2[older][younger];
                     end
                 end
             end
@@ -647,7 +692,20 @@ module DecodeStage
                 localparam int RETAINED = ISSUE_WIDTH - empty - consumed;
                 localparam int SOURCE = destination < RETAINED ? destination + consumed :
                     ISSUE_WIDTH + destination - RETAINED;
-                assign occupancy_ready[empty] = source_ready_by_pop[consumed][SOURCE];
+                // Slice-bypassed operands are ready by construction (same-group
+                // older ALU op, ISSUE_WIDTH <= 2: the only older slot is 0).
+                logic slice_ready_1, slice_ready_2;
+                if (SLICE_BYPASS_ON && destination == 1) begin : slice_override
+                    localparam int OLDER = 0 < RETAINED ? consumed : ISSUE_WIDTH - RETAINED;
+                    assign slice_ready_1 = structural_valid[OLDER] && pair_slice_1[OLDER][SOURCE];
+                    assign slice_ready_2 = structural_valid[OLDER] && pair_slice_2[OLDER][SOURCE];
+                end else begin : no_slice_override
+                    assign slice_ready_1 = 1'b0;
+                    assign slice_ready_2 = 1'b0;
+                end
+                assign occupancy_ready[empty] =
+                    (source_ready_1_by_pop[consumed][SOURCE] || slice_ready_1) &&
+                    (source_ready_2_by_pop[consumed][SOURCE] || slice_ready_2);
             end
             always_comb begin
                 ready_candidates[consumed] = 1'b0;
@@ -657,20 +715,15 @@ module DecodeStage
                 end
             end
         end
+        // Readiness and structural flags freeze with their packet. No reset or
+        // redirect clear: IssueContract masks them with packets_valid, which
+        // carries both (keeps the late redirect off these flops).
         always_ff @(posedge clk) begin
-            if (reset || reset_reg || redirect_taken)
-                operands_ready[destination] <= 1'b0;
-            else if (!stall)
+            if (!stall) begin
                 operands_ready[destination] <= ready_candidates[issue_select_count];
-        end
-
-        // Structural flags freeze with their packet; flush overrides the hold.
-        always_ff @(posedge clk) begin
-            if (reset || reset_reg || redirect_taken) begin
-                group_raw[destination] <= 1'b0;
-                group_resource_bad[destination] <= 1'b0;
-            end else if (!stall) begin
                 group_raw[destination] <= raw_candidates[issue_select_count];
+                slice_rs1[destination] <= SLICE_BYPASS_ON && slice_1_candidates[issue_select_count];
+                slice_rs2[destination] <= SLICE_BYPASS_ON && slice_2_candidates[issue_select_count];
                 group_resource_bad[destination] <= resource_candidates[issue_select_count];
             end
         end

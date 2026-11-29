@@ -3397,3 +3397,347 @@ Invariant: Parameters.sv is the only place to reconfigure the core. A standalone
 Known breakage: the standalone harnesses under Tests/ that override removed parameters (DecodeQueueTest, DecoderTest, FetchTiming, FrontendTiming, IssuerSim, ...) no longer elaborate as written.
 
 Validation: Verilator lint-only of SystemTop with the full core is clean (no errors). Not simulated or synthesized.
+
+## 2026-11-28 - Design audit: dead code removed, LSU fault marker removed, divider always iterates
+
+Why: an RTL audit for machinery that was unused or no longer needed. Store buffer, enable switches and two-memory-lane support were deliberately kept.
+
+Dead code removed (no behavior change):
+- Files: `ImmediateFormatPredecode.sv` (not instantiated), `ControlFile.sv`, `FloatingFile.sv` (not instantiated or built).
+- `DerivedParameters` placeholder `INT_FORWARD_POINT_MATRIX`/`READY_POINT_MATRIX`, and MemoryLane's unused forward-matrix parameters.
+- `REGISTERED_INPUT` (always 1) and the unregistered capture branch in the Integer, Memory and Serial lanes.
+- `serial_active` (tied low in CoreTop) through FrontendTop, DispatchTop, Issuer and IssueContract, with `bad_serial`. IssueContract's then-unused `lane_types` input is also gone. `Synthesis/Scripts/frontend.tcl` no longer constrains the port.
+- Queue's `flush` input (tied low, "reserved").
+- Crossbar's misaligned/out-of-range check. The AGU traps every such access, and none is queued. A direct-send load can still present one before its check resolves, but it is a RAM-only read (`early_load` excludes devices) whose response is absorbed, so it has no side effect.
+- A tautological `ISSUE_WIDTH != ISSUE_WIDTH` check left in FrontendTop by the parameter cleanup.
+
+LSU fault marker removed:
+- Before: a faulting request was enqueued as a marker. At the send head, once nothing older was outstanding, it completed its slot with an error and locked sending; the memory trap then flushed the queue.
+- Now: the AGU completes the faulting slot itself (`agu.trap`, `agu.done`), and the request is never pending, so the LSU retracts it like a squash, together with any younger same-group candidate (`younger_than_fault`). On its advancing edge a registered `locked` flop is set. It blocks enqueue and direct send and raises `cancel_checkin`, so younger check-ins complete locally and never reach the bus. It clears on the next trap edge. Only a live (post-squash) fault sets it; it is a flop D, so the late squash stays off the enable paths.
+- No trap flushes the queue now: at any trap it holds only older, retired stores. Removed: the `fault` request field, `fault_return`, the head-fault arm of `queue_valid`, `kill`/`flush`, the `discard` counter and `return_error`/`response_error`.
+- Invariant: older entries (posted stores included) always drain. Nothing younger than a fault is enqueued after it, and same-group younger candidates are retracted before they can be sent. Younger same-group lanes keep a pending slot until the trap flushes them, as before.
+
+Divider always iterates:
+- `EXECUTION_UNROLL` is now capped at 10 (`$fatal` in FrontendTop; Parameters documents Max: 10). With `DIVIDER_AUTO_PIPE <= 4` the lane's final slot always falls inside the divider, so the non-iterating mode was unreachable. The Divider `$fatal`s if that ever changes.
+- Removed: the Divider's `no_iteration` branch, IntegerLane `DIV_ITERATES`/`DIV_RESULT_LATENCY`/`DIV_RESULT_STAGE` (the divider result is always captured in the final slot), the divider-latency term of `forward_slot_dynamic`, and the `div_ready` path and `divider_auto_pipe` argument of `producer_capture_ready` (callers in Decode and ProducerTable updated). Unroll 1 and its iterating multiplier are kept.
+
+Validation: Verilator lint-only of SystemTop is clean (no errors). Not simulated or synthesized; the fault path is not exercised by the benchmarks.
+
+## 2026-11-28 - Redundant resets, qualifiers and enables removed
+
+Why: an audit for reset, flush and qualifier terms that do not affect correctness, especially late controls (redirect_taken, the writeback trap) routed into wide flop enables.
+
+Change (no behavior change):
+- Decode: `operands_ready`, `group_raw` and `group_resource_bad` lose their reset/redirect clear. IssueContract masks them with `packets_valid`, which carries both. This takes the late `redirect_taken` off 3 x ISSUE_WIDTH flops.
+- Issuer: `issue_write` loses `!reset && !stall && !redirect_taken`. Its only destinations (`op_write`, `raw_write`, the buffer dedup) already reset on `reset || redirect_taken` and load under `!stall`.
+- Queue: `fetch_staging_reg`, `fetch_branch_reg` and `fetch_c_reg` lose their reset (`staging_occupied` is their valid). `prediction_pc` takes `'x` in the reset/redirect/fix branch like the rest of that payload, so the redirect is no longer a data mux input there.
+- BTB: entry data (key, destination, return) is written in its own block with no reset term on the LUTRAM write enable; only `valid` is reset.
+- Backend (not frontend, recorded here with the rest):
+  - IntegerLane: `data_payload` is split from `final_ready_q`, so data stages carry no `reset_active || trap_flush` enable.
+  - MemoryLane: a slot loads `next_slot` unconditionally, and only valid/ready/pending are cleared on reset or trap. The `!reset_active` terms on `request_valid`, `request_candidate`, `request_present`, `request_early` and `request_fault` are gone (`valid_payload[1]` is reset).
+  - LSU: `!reset` removed from the direct-send `idle` (always a read) and from `response_ready` (ignored while the bus peer is in reset). It is deliberately kept on `head_ready`: before the counters reset, a garbage queue head could be a store to RAM.
+  - BackendTop: `!reset` removed from `retire_edge` and the RF `write_en` (every writer valid is reset).
+  - SerialLane: `mtvec`, `mepc`, `mcause` and `mscratch` are no longer reset (unspecified at reset per the privileged spec). `mstatus.MIE/MPIE`, `mie` and the external pending bit stay reset.
+  - UART: `tx_data` (write-only) is no longer reset.
+
+Validation: Verilator lint-only of SystemTop is clean. Benchmarks (unroll 3, current Parameters.sv): Dhrystone 336.1 cycles/run (1.693 DMIPS/MHz) and CoreMark 335627 cycles/iteration (2.980/MHz). Both pass with cycle counts identical to the pre-change sweep baseline, which also covers the same-day audit changes. Not synthesized.
+
+### 2026-11-28 - interrupt_request registered at the SerialLane
+
+Reason: the first whole-system OOC run (cpu.tcl, top SystemTop, 5 ns) failed at -1.805 ns. Worst path: SerialLane `mie_bits` -> `enabled` AND-reduce (LUT3) -> `interrupt_request` (fanout 16, 0.90 ns route to the frontend) -> Decode `inject_interrupt` (slot-0 trap/validity) -> serve-consumption count (fanout-116 net) -> Fetch Queue `fifo_head`. 8 LUT levels, 6.505 ns, 76% routing. The request reached the Queue ~2.05 ns after the edge; frontend.tcl had modeled it at 1.0 ns, so the standalone frontend runs never saw this path.
+
+Change (Backend/Execute/Serial/SerialLane.sv): the exported `interrupt_request` is now a flop (reset NONE) loaded from the live combinational request every cycle. The live request (`interrupt_live`) still drives trap entry: the entry bit and mcause.
+
+Correctness invariants:
+- A request at most one cycle stale is safe. Trap entry already re-checks the live mip & mie & mstatus.MIE (`entry_still_enabled`). A tag for an interrupt that was just disabled (CSR write, or MIE cleared by trap entry) writes nothing and refetches the instruction, as before for older-CSR-write races.
+- A newly enabled or newly pending interrupt is tagged one cycle later (+1 cycle interrupt latency).
+- mcause and the entry bit come from the live request at entry, not from the stale tag.
+
+Tradeoff: +1 cycle interrupt latency and a rare extra refetch, against 4 flops. Decode and the Queue are unchanged.
+
+Synthesis: frontend.tcl keeps the 1.0 ns `interrupt_request` input delay (now an unmeasured estimate: flop clock-to-Q plus the ~0.9 ns route); backend.tcl comment updated.
+
+Validation: none run (no lint, sim or synthesis). Unmeasured expectation: the interrupt input to fifo_head segment of that path was ~4.45 ns in the failing placement, so even from a flop it is likely still about -0.1 to -0.4 ns at 5 ns. The Decode -> Queue select chain is then the next whole-system limit.
+
+### 2026-11-28 - ENABLE_SLICE_BYPASS: same-group ALU -> ALU issue
+
+Reason: the user asked for it. A same-group RAW always split a dual-issue group. For the common case of two dependent ALU ops, the lower ALU can consume the upper ALU's result in the same execute cycle instead.
+
+Parameter: `ENABLE_SLICE_BYPASS` (Parameters.sv, default 0). Derived `SLICE_BYPASS_ON` = enable && ISSUE_WIDTH == 2 && INTEGER_LANE_COUNT >= 2 && ALU on integer lanes 1 and 2. When off, every added term is a constant and compiles out.
+
+Change:
+- Decode: per ordered pair, `pair_slice_kind` = older is CAP_ALU and `writes_integer_producer`, and younger is CAP_ALU. `pair_slice_1/2` additionally need the younger operand to be used, integer, and matching older rd.
+  - The pair's RAW contribution is dropped when `pair_slice_kind`. Every RAW from an integer ALU writer to an ALU reader is on an integer operand, so all of it is covered.
+  - Readiness is now kept per operand (`source_ready_1/2_by_pop`). For destination 1, a slice operand is forced ready.
+  - `slice_rs1/slice_rs2` are registered with the packet like `group_raw`: selected by the same constant outcomes before the late count mux, and frozen under stall.
+- Dispatch Top: wires slice bits from Decode to Issuer.
+- Issuer: `IssuerPacket_.slice_1/2` (new fields, Definitions.sv). The watch need terms exclude slice operands.
+- IntegerLane: lane 1 exports its execute-stage full ALU `result` (`slice_data_out`).
+  - Lane 2 registers `slice_1_q/slice_2_q` with its operands. These are the slice bit && rs_valid && !override (PC/zero/immediate sources).
+  - Lane 2 muxes `slice_data_in` into its ALU lhs/rhs only. BRU/MUL/DIV still read `source_1/2`.
+  - operand_stall excludes slice operands.
+- BackendTop: `slice_data` array; lane 2's `slice_data_in` = lane 1's `slice_data_out`. Other lanes drive x.
+
+Correctness invariants:
+- Allocation: two CAP_ALU packets with ALU on lanes 1 and 2 always allocate older -> lane 1, younger -> lane 2. Issuer gives each slot, oldest first, the lowest free compatible lane, and both slots have the same compatible set, so `preferred` is empty. Slice bits are set only for the younger slot of such a pair.
+- Prefix acceptance: the younger issues only with the older, so both enter stage 1 on the same advancing edge and execute together under the global stall. The upper ALU's stage-1 operands belong to the paired older op.
+- If the older issues alone, the younger becomes slot 0 next cycle with the older in the write buffer. The normal bypass/forward path applies, and the slice bits are recomputed for the new pair.
+- Flush: any redirect or trap older than the pair kills both. Nothing between them can redirect (the older is an ALU op).
+- The younger's own result (forward slots, RF, index-0 bypass) is computed from the slice-muxed inputs, so downstream consumers are unchanged.
+
+Tradeoffs: lane 2's execute path becomes upper ALU + 2:1 + lower ALU. Its index-0 bypass output then feeds the next group's operand mux, so the critical chain can be ALU -> ALU -> operand latch in one cycle. Expect an Fmax cost. Gain: ALU -> ALU same-group pairs issue together instead of splitting (unmeasured).
+
+Validation: none run (no lint, sim, benchmark or synthesis). The parameter defaults to 0, so default builds keep the prior behavior.
+
+### 2026-11-28 - Slice bypass: no index-0 bypass from a slice-fed result
+
+Reason: the user asked to block a chain of slice bypass followed by bypass. Without the block, a consumer in the next group could take lane 2's slice-fed ALU result through index-0 bypass, giving upper ALU -> lower ALU -> operand latch in one cycle. The user proposed a dedicated register (the previous cycle's slice rd) plus a source match that refuses issue for one cycle. Applied instead through the existing readiness path, with the same effect and no new state.
+
+Change (Decode.sv): `candidate_bypass_ready[writer]` additionally requires `!(SLICE_BYPASS_ON && (slice_rs1[writer] || slice_rs2[writer]))`. This is the same mechanism as shifts and compares when their bypass flags are off.
+
+Invariants:
+- A writer that issues with a slice operand is the younger of an issued pair, since slice bits only take effect when the pair issues together under prefix acceptance.
+- Its next-cycle consumers resolve as not ready at index 0. They issue one cycle later at index 1, the registered forward.
+- Issue's use_bypass (producer index == 0) is therefore never set for such a producer.
+- Watch bits, ProducerTable and lane bypass muxes are unchanged. Retained consumers already treat buffered writers at capture index 1 (`buffered_capture_ready`).
+
+Tradeoff: a consumer of a slice-fed result loses one cycle, as for a non-bypassable shift. No added hardware beyond one term, constant when SLICE_BYPASS_ON = 0.
+
+Validation: none run.
+
+## 2026-11-29 - Early word forward removed (load data forwards from the slot only)
+
+Why: the first synthesis that included the 2026-11-26 early word forward put it on the worst path, at -1.673 ns slack against a 5.000 ns target (cpu.tcl, whole SystemTop OOC, ENABLE_SLICE_BYPASS = 0). The path runs from the RAMB36 output (clock-to-out 1.85 ns plus a 1.43 ns route) through the RAM bank select, the crossbar response mux, the load formatting and the integer lane's operand select, into `source_1`. The load-use gain was never recorded: that entry's validation line points to benchmark numbers that do not follow it.
+
+Change:
+- `MemoryLane`: `forward_data_out[i] = slots[i].data` and `forward_ready_out[i] = slots[i].ready`. The `response_early` input and the `early_word` select are gone.
+- `LoadStoreUnit`: the `load_response` output is gone. `returned` is assigned directly (same logic).
+- `Backend/Top.sv`: the `load_response` wiring is gone.
+- `request_early` (the LSU direct-send decision) is unrelated and unchanged.
+
+Invariants: a load result reaches consumers one cycle after its bus response, from the registered slot, for every size. This is the behavior from before 2026-11-26. Issue is unchanged: it already waits on `forward_ready`.
+
+Tradeoff: aligned word load-to-use is one cycle slower again. The 2026-11-26 entry's slot accounting charged load-use with 12.3% (Dhrystone) and 17.7% (CoreMark) of issue slots, but the share the early forward actually recovered was never measured.
+
+Validation: none. Not linted, simulated or synthesized. The expected removal of the path is unmeasured.
+
+## 2026-11-29 - Device bus inputs registered; Crossbar reduced to enables, arbitration and response select
+
+Why: the worst path after the early-forward removal was -1.637 ns at 5.000 ns. It ran from the LSU direct-send select (`lock_timer` to `direct_select`, fanout 89) through the request address mux, a 32-bit `request_address - UART_BASE` subtract in the Crossbar (5 CARRY4), the UART window and offset decode, and into the CE of `baud_div`. The devices decoded the live bus in the same cycle they wrote.
+
+Change (peripherals, recorded here with the rest):
+- `CLINT`, `UART`: every bus input (enable, write, offset bits, wdata, mask) is registered unconditionally on arrival, with no reset. Writes and the RX_DATA read side effect act from the registered copies one cycle later. Read data is broadcast unconditionally from the registered offset. The CLINT's enable-gated `rdata` flop is gone. Neither device checks a window any more: only `address[4:2]` is decoded, so both alias across their regions. UART offsets 5-7 read undefined.
+- `Crossbar`: the subtract is gone. Write, address, wdata and mask no longer pass through it. Its ports are request valid plus address, one enable per target, the target read data, and the fetch port. Its only data-side state is the registered response select (`from_ram`, `from_uart`) and `response_valid`. It checks at elaboration that `UART_BASE` is 32-byte aligned. RAM fetch arbitration is unchanged.
+- `SystemTop`: the request bus fans out directly to the CLINT, UART and RAM data port.
+
+Invariants:
+- Read data is still valid in the cycle after the access, which is when the Crossbar selects it.
+- A device write takes effect one cycle later than before, but ordering holds: a store accessed in cycle N updates state at the end of N+1, and a load accessed in N+1 reads that state in its response cycle N+2, so it sees the new value.
+- The registered bus inputs are not reset: the core keeps `request_valid` low during reset, CLINT state resets with priority, and the UART's `reset_active` covers the following cycle.
+
+Tradeoff: about 40 flops per device. Timer interrupt clear latency grows by one cycle (mtimecmp write, then `timer_pending`), so an ISR that writes mtimecmp and returns within about two cycles could re-enter once.
+
+Validation: none. Not linted, simulated or synthesized. The removal of the path is unmeasured.
+
+## 2026-11-29 - Dual-port RAM banks: fetch/data arbitration removed
+
+Why: each RAM bank was single-ported. A data access to a bank inside the 3-word fetch window (about 3 in 4 random accesses with 4 banks) denied the fetch, and Fetch retried the next cycle. Each RAMB36's second port was unused.
+
+Change:
+- `RAM.sv`: every bank is inferred true dual-port. Port A is a fetch read at the bank's window row. Port B is the data read/write at `data_row`, with the byte mask. Each port has its own output register (`fetch_output`, `data_output`). The shared `row` mux, `claim_here` and the `!claim_here` fetch exclusion are gone, and so is the `data_claim` port.
+- `Crossbar.sv`: the bank-distance conflict check and `ram_data_claim` are gone. `ram_fetch_enable = fetch_request`, so fetch is never denied.
+- `SystemTop.sv`: the claim wiring is gone. The `common.tcl` fetch-constraint comment is updated.
+
+Invariants:
+- A fetch and a data access proceed in the same cycle with no conflict.
+- Read-during-write across the two ports on the same row is unspecified. It is reachable only by self-modifying code, which already requires FENCE.I.
+- `fetch_valid` is now `fetch_request` registered. Fetch's retry handling is untouched, just unexercised.
+
+Tradeoff: the same BRAM count. The data address no longer goes through the row mux, and the fetch side loses the conflict term. The cycle gain is unmeasured. The estimate was 1-5%, limited to denials that hit an empty fetch FIFO.
+
+Validation: none. Not linted, simulated or synthesized. Not yet checked: that Vivado infers RAMB36 TDP with byte write on port B and no LUTRAM fallback.
+
+## 2026-11-29 - RAS return check: zero-offset only, subtract removed from decode
+
+Why: the worst path was -1.117 ns at 5.000 ns. It ran from the fetch queue's raw instruction bits (`serve_data_reg`) through the full immediate decode (6 LUT levels to `immediate[13]`) and then `ras_rs1 = ras_target - immediate` (a carry chain plus 0.9 ns of routing) into `packets_out`. The subtract waited on the deepest decode output.
+
+Change:
+- `DecoderSlice`: `ras_rs1 = ras_target`, with no math. The new packet bit `bru.ras_imm_zero` is decoded from raw bits: `is_compressed || instruction[31:20] == 0`. C.JR and C.JALR have no offset; a 32-bit JALR's offset is `[31:20]`.
+- `Definitions.sv`: `bru.ras_imm_zero` is added after `ras_rs1`.
+- `BranchUnit`: a new `return_imm_zero` input. The return check redirects when `JALR && predicted_taken && (rs1 != return_rs1 || !return_imm_zero)`.
+- `IntegerLane`: wires the new input.
+
+Invariants:
+- A predicted-taken JALR goes without a redirect only if its offset is zero and rs1 equals the RAS target, which makes its real target equal the predicted one. Any other predicted JALR redirects, so this can cost a mispredict but never produce a wrong result.
+- Real returns (`ret` = `jalr x0, 0(ra)`, `c.jr ra`) always have a zero offset, so prediction accuracy is unchanged for them.
+- The BRU redirect path gets one more OR term on a flop and still has no adder.
+
+Tradeoff: one more flop per packet. The 32-bit subtract per decoder slice is gone. After this, the immediate decode depth itself is the frontend's limit on this path.
+
+Validation: none. Not linted, simulated or synthesized. The expected arrival (about 5.5 ns, slack near 0 to +0.5 ns on this endpoint) is unmeasured.
+
+## 2026-11-29 - RAM data enable without region decode (device-region shadow rows)
+
+Why: the worst path was -1.258 ns at 5.000 ns. It ran from the memory lane's registered immediate through the AGU add (7 CARRY4 to the high bits), the Crossbar's region decode on those bits, the `ram_data_enable` fanout (22) and the per-bank `data_here`, into RAMB36 `WEA`, which has a 0.437 ns setup.
+
+Change:
+- `Crossbar`: `ram_data_enable = request_valid`. The region decode now feeds only the device enables and the registered response select.
+- `RAM.sv`: comments only. The rows below `RAM_BASE` now shadow the device region: device stores write them, and nothing reads them through the RAM region.
+
+Invariants:
+- The data a load returns is still selected by the registered region (`from_ram`/`from_uart`), so a device read that also reads a shadow row returns the device's data.
+- Stores above `MAX_MEMORY_ADDRESS` never reach the bus. Direct-send loads can, but they only read.
+- A fetch below `RAM_BASE` (a wild jump into the device region) now reads shadow contents instead of zero. It was already a wild jump.
+
+BRAM: the shadow rows cost nothing. Each bank is 4096 x 32 (4 RAMB36), and dropping the 128 rows below `RAM_BASE` per bank would still need 4 RAMB36. Rebasing the index would only add an adder on the address path.
+
+Validation: none. Not linted, simulated or synthesized. Expected, unmeasured: `WEA` arrival around 4 ns, with the `from_ram` flop near 5.6 ns as the new endpoint for the region decode.
+
+## 2026-11-29 - Load data latched raw; formatting moved to the slot readers
+
+Why: the worst path was -1.064 ns at 5.000 ns. It ran from RAMB36 `DOADO` (1.85 ns clock-to-out) through the RAM bank select, the crossbar response mux, the memory lane's byte shift and sign/zero extension, and the slot stall mux, into slot 2's data.
+
+Change (`MemoryLane`):
+- A completing load latches `response_data` into `slot.data` unchanged.
+- A new function, `load_format(slot)`, applies the shift by `offset` and the extension by `size`/`sign_extend`, using the slot's registered fields. It drives `forward_data_out[i]` and `result_data`.
+
+Invariants:
+- Consumers and the RF see the same formatted values as before.
+- Store-buffer hits are aligned word loads, so raw equals formatted for them.
+- Stores and faulted slots carry don't-care data, as before.
+
+Tradeoff: the formatting logic is duplicated per forwarding slot plus writeback. The response path is now BRAM, bank mux, crossbar mux, stall mux, slot. The forward path is slot flop, formatting, bypass select, operand register.
+
+Validation: none. Not linted, simulated or synthesized. Expected, unmeasured: response path near 5.6 ns arrival; forward path near 4.5 ns.
+
+## 2026-11-29 - Address map: RAM at 0, devices in the upper half (address[31])
+
+Why: the worst path (-0.939 ns) ended at the direct-send `base_clear_q`, after an integer ALU result was bypassed into the memory lane's operand select. The bit compared against `RAM_BASE`. Earlier paths through the Crossbar region decode and the RAM write enable also came from magnitude compares against `UART_BASE` and `RAM_BASE`. With devices behind one address bit, every region check is a bit test.
+
+New map:
+- RAM: `[0, MAX_MEMORY_ADDRESS]`, with `RESET_VECTOR = 0`. `MAX_MEMORY_ADDRESS` must be below 0x8000_0000.
+- Devices: `address[31] = 1`. The CLINT is at 0x8000_0000 (`address[8] = 0`) and the UART at 0x8000_0100 (`address[8] = 1`). Each decodes only `address[4:2]` and aliases across its region.
+- The `RAM_BASE` parameter is gone, and so is the Crossbar's `UART_BASE`.
+
+Frontend: unchanged. Fetch PCs stay trimmed to `$clog2(MAX_MEMORY_ADDRESS + 1)` bits (16), and code only lives in RAM. The frontend has no knowledge of the device half. Full 32-bit addresses appear only in the backend (AUIPC/ALU and the AGU). `FULL_ADDRESS_SPACE` is now a constant 0, because the upper half is never memory, so the fetch wrap and range hardware it guards always stays in.
+
+RTL:
+- `Parameters.sv`: `RAM_BASE` is removed. `RESET_VECTOR = 0`.
+- `DerivedParameters.sv`: `FULL_ADDRESS_SPACE = 0`.
+- `Crossbar.sv`: `to_ram = !a[31]`, `to_uart = a[31] && a[8]`, `to_clint = a[31] && !a[8]`. `ram_data_enable = request_valid && to_ram`. The shadow-row scheme is dropped: with RAM at 0, a device address's truncated row index would alias real RAM, so the RAM enable needs bit 31.
+- `RAM.sv`: the image loads from word 0. It checks at elaboration that `MAX_MEMORY_ADDRESS` ends a word and lies below 0x8000_0000.
+- `MemoryLane.sv`:
+  - `base_clear_q = !b[31] && !b[30] && (|b[29:11] || !imm[31])`, with no compares.
+  - The AGU range fault applies to lower-half addresses only (`!a[31] && a[30:2] > MAX[30:2]`).
+  - The store buffer's `in_ram` is `!a[31] && a[30:2] <= MAX[30:2]`.
+- `SystemTop.sv`: comments only.
+
+Sim and software:
+- The `BenchTop`, `CoreMarkTop` and `DhrystoneTop` exit taps now read the fanned-out bus (`uart_enable`, `request_write`, `request_address[7:0]`, `request_data`). The device-bus refactor earlier the same day had left them pointing at removed Crossbar ports.
+- `DebugTop`: `ram_base` is driven as 0.
+- `platform.h`: `CLINT_BASE` 0x80000000 and `UART_BASE` 0x80000100.
+- The CoreMark and Dhrystone exit words are at 0x800001F4/F8/FC.
+- `Makefile`: `RAM_BASE := 0x0`, now fixed rather than read from Parameters.sv.
+- Every program image must be rebuilt: the old images are linked at 0x200.
+
+Invariants:
+- Direct send never reaches a device. `base_clear_q` guarantees that base plus any 12-bit offset stays in [0, 0x8000_0000).
+- Device reads and writes are never enabled on the RAM.
+- A null-pointer dereference now reads RAM word 0 (code) instead of the CLINT.
+
+Timing, all unmeasured:
+- `base_clear_q` becomes OR trees after the bypass mux, with no compares. It may not close the -0.939 ns path alone.
+- The RAM enable is the AGU's bit 31 (the carry-out end) plus a few LUTs into `WEA`.
+
+Validation: none. Not linted, simulated or synthesized, and no software was rebuilt. The Spike co-simulation memory map was not checked against the new device addresses.
+
+## 2026-11-29 - Out-of-range redirects fault; mtvec/mepc software contract
+
+Why: fetch PCs are trimmed to `FETCH_PC_WIDTH` (16) bits, and the existing range check (`fifo_pc_wrapped`) only covered sequential or predicted fetch running off the end. A backend redirect (a JALR or branch target, MRET to `mepc`, a trap to `mtvec`) to an address above the trimmed range was truncated in `Queue` (`fetch_pc_t'(redirect_pc)`) and silently ran the aliased RAM code, with aliased PCs. Since the devices moved to the upper half, any jump there would do this.
+
+Change:
+- `Core/Top.sv`: `redirect_fault = (redirect_pc >> FETCH_PC_WIDTH) != 0`, an OR over the selected registered redirect PC. The frontend receives only this bit and stays unaware of the address map.
+- `FrontendTop`, `FetchTop`, `Queue`: a new `redirect_fault` input. `Queue` holds a `fetch_fault` flop, loaded on every `redirect_fetch` and reset to 0. While it is set, every predicted lane's `prediction_pc_wrapped` is forced high, so each fetched instruction pops as `INST_ACCESS_FAULT` and the oldest one traps. That trap's own redirect (to `mtvec`) clears the flop.
+- `SerialLane`: on an `INST_ACCESS_FAULT` trap, `mepc` bit 31 is set. The faulting PC is a trimmed alias of an invalid address. `mepc` is WARL and may hold a different invalid address, and the device half is never executable, so `mepc` never names a valid RAM PC for the fault. This also applies to the existing sequential-wrap fault.
+
+Software contract, documented at the CSR comments in `SerialLane`: `mtvec` and `mepc` are not range-checked. Software must only write RAM addresses to them. An `mtvec` outside RAM makes every trap fault at its own handler and loop forever. An `mepc` outside RAM faults on MRET. Masking them (both are WARL) was considered and not done.
+
+Invariants:
+- Instructions fetched after an out-of-range redirect never execute: the oldest one traps, and the trap flushes the rest.
+- Windows in flight at the redirect are flushed by it, so only post-redirect fetches carry the fault.
+- `mtval` is unchanged: it is not implemented and reads zero, which the spec allows.
+
+Timing: `redirect_fault` is an OR over the selected redirect PC that ends at the `fetch_fault` D input. `prediction_pc_wrapped` gains one OR input from a flop. Unmeasured.
+
+Validation: none. Not linted, simulated or synthesized.
+
+
+## 2026-11-29 - base_clear gated on bypassed base
+
+- Reason: worst path (-1.116 ns) ran lane-1 ALU shift -> bypass_data -> memory-lane source_1 mux -> base_clear OR tree -> base_clear_q.
+- Change (MemoryLane.sv): base_clear_q is forced 0 when source_1 comes from the bypass (ENABLE_BYPASS && use_bypass_1 != 0). base_clear now depends only on register-file/forward-port operands.
+- Invariant: base_clear = 0 is always safe (conservative); the load goes through the normal queued LSU path with the correct address.
+- Tradeoff: loads whose base is produced by the immediately preceding instruction lose direct send for that access.
+- Validation: none (not simulated or synthesized). Expected to remove this path; bypass->source_1 flop remains and is unmeasured.
+
+
+## 2026-11-29 - ENABLE_EARLY_WORD_FORWARD (word-only early load forward)
+
+- Reason: removing the early load forward cost ~12% CoreMark (3.17 -> 2.789 CoreMark/MHz measured; user attributes almost all of it to the added load-use cycle).
+- Change: new top-level Parameters.sv ENABLE_EARLY_WORD_FORWARD (set to 1). In MemoryLane.sv, a pending MEM_WORD load with rd that owns the arriving response (response_valid && !older_pending) drives forward_data_out with the raw response_data and forward_ready_out high that cycle. Byte/half loads keep the slot-only forward (latched raw, formatted on read). Parameter 0 generates the previous slot-only hardware exactly.
+- Invariants: word loads have offset 0 so the raw word equals the formatted result; faulting/canceled/store-buffer-hit loads are done at the AGU and never pending, so never early-forward; the slot still latches the same word, so later readers are unchanged.
+- Not RAM-only: device word reads also use the early path (the crossbar response mux is shared anyway).
+- Tradeoff: BRAM clock-to-out -> crossbar response mux -> forward select -> consumer operand mux -> source flop in one cycle. Expected near-critical; unmeasured.
+- Validation: none (not simulated or synthesized).
+
+
+## 2026-11-29 - base_clear removed; direct sends gated at the crossbar
+
+- Reason: base_clear (direct-send "not a device" prediction from the base register) sat after the full operand mux. Gating it on bypass only moved the worst path to RF read -> operand mux -> base_clear (-1.459 ns with ENABLE_EARLY_WORD_FORWARD = 1).
+- Change: MemoryLane base_clear_q and its logic deleted; request_early = any valid load in the AGU stage. LoadStoreUnit drives a new request_direct (= direct_valid) through BackendTop, CoreTop and SystemTop to the Crossbar, which gates clint_enable/uart_enable with !request_direct. RAM does not see it. direct_kept additionally requires !address[31] (adder bit, registered): a device-half direct send is absorbed like a squash and the queued entry is sent next. sim/verilator/CoreBench.sv declares request_direct for its .* hookup.
+- Invariants: a direct send never enables a device, so it is side-effect free; the crossbar still returns a (garbage) response for a gated request (response_valid follows request_valid), which direct_absorb discards; a dropped device entry stays unsent and the idle check blocks another direct send until it goes.
+- Tradeoff: device loads that attempt direct send cost one extra cycle. RAM loads with negative offsets or bypassed bases regain direct send (undoes the bypass gating cost).
+- Validation: none (not simulated or synthesized).
+
+## 2026-11-29 - RAS forwarded push: value independent of keep
+
+- Reason: worst path (-1.317 ns) ran tail_partial -> slot-0 instruction mux -> stage_keep (direction predictions) -> first-kept-event priority -> PC + length adder -> RAS pending_value.
+- Change (RAS.sv, FORWARD_PUSH staging capture): the first RAS event is chosen among valid slots, not kept slots; staged_value is that slot's PC + length, with the sums formed per slot ahead of the select. Only staged_call reads stage_keep (call && stage_keep[event slot]).
+- Invariant: kept slots end at the first predicted-taken slot and a call is always taken, so the first valid event is the first kept event exactly when its stage_keep is set; otherwise no event is kept and the value is unused. Push and value behavior unchanged.
+- Commit-side push/push_value left as is (reads registered commit_keep).
+- Validation: none (not simulated or synthesized).
+
+
+## 2026-11-29 - minstret read takes one stall cycle (registered view)
+
+- Reason: worst path (-1.107 ns) ran older_pipe (carried_older) -> minstret view low add -> carry select (fo 78) -> csr_read -> serial result -> integer RF LUTRAM write data.
+- Change (SerialLane.sv): instret_view is registered every cycle (instret_view_q). view_wait_q (a bare flop) is set when a MINSTRET/MINSTRETH access enters the final slot and cleared by any stalled cycle; iteration_stall_out = view_wait_q (was 0). csr_read for MINSTRET/MINSTRETH comes from instret_view_q.
+- Invariant: on a stalled edge nothing retires (retire_q drains into instret_counter, older_pipe holds), so instret_view_q equals the live view in the cycle the read is used. CSR writes to minstret still build from the live view (equal at that point).
+- Tradeoff: +1 cycle per minstret/instret read (timing code only). The global stall OR gains one flop input (unmeasured whether it adds a level). A squashed entrant can cost one idle stall cycle.
+- Validation: none (not simulated or synthesized).
+
+
+## 2026-11-29 - Early word forward injected at the last operand mux level
+
+- Reason: worst path (-1.165 ns) ran BRAM DOADO -> RAM bank mux -> crossbar response mux -> memory-lane forward_data_out (early ? response : slot) -> frontend forward-port select -> integer lane early_source (RF vs forward) -> bypass mux -> source_2 (7 LUT levels after 1.85 ns BRAM clock-to-out).
+- Change: MemoryLane forward_data_out is slot-only again (load_format(slot)); a new forward_early_out[i] carries early_word. BackendTop collects forward_early [N][UNROLL:0] (0 for serial/integer/inactive lanes) and passes it with early_data = return_data to IntegerLane and MemoryLane. Each consumer picks forward_early_x in its existing forward-point select loop (flops only) and takes early_data as the outermost operand mux (IntegerLane: take_early ? early_data : take_bypass ? bypass : early_source; MemoryLane: last assignment in the source mux). forward_ready_out still includes early_word, so issue timing and IPC are unchanged. All under ENABLE_EARLY_WORD_FORWARD.
+- Invariant: take_early requires the operand to use a forward point (not RF, not bypass, valid, not overridden); the selected point's early flag means its word response is on return_data this cycle, equal to what the slot latches.
+- Tradeoff: 32-bit return_data routed to every integer/memory lane's final mux. Expected path BRAM -> bank mux -> crossbar mux -> final LUT -> flop (unmeasured).
+- Validation: none (not simulated or synthesized).
+
+
+## 2026-11-29 - Carried 1-bit trap flag for writeback (integer and serial lanes)
+
+- Reason: worst path (-0.932 ns) ran decoder_payload[LAST].trap_type -> enum compare (result_trap) -> killed -> write_request/WAW -> write_en (fo 321) -> integer-file LVT update.
+- Change: IntegerLane carries trap_bit[1..LAST] = (trap_type != NONE), set at stage 2 with bru_misaligned like trap_type; result_trap = trap_bit[LAST] && valid. SerialLane carries trap_bit = trap_type != NONE || MRET || FENCE/FENCE.I; result_trap = trap_bit[LAST] && valid. result_trap_type, result_mret and result_fence_i unchanged. MemoryLane already used a flop (last.trap).
+- Invariant: trap_bit[i] equals the old compare for the payload in stage i (same stall-gated shift, same misaligned-branch override).
+- Validation: none (not simulated or synthesized). Expected about one LUT level and a routed hop off the path (unmeasured).
+
+
+## 2026-11-29 - RAS commit update from staged flops (commit-side decode removed)
+
+- Reason: worst path (-0.820 ns) ran prediction_payload (committing window) -> RAS classify -> first-event priority -> PC + length select -> stack LUTRAM write data / top_reg.
+- Change (RAS.sv, Queue.sv, Fetch/Top.sv): the window's first RAS event is captured once at stage_transfer: pending_q (push), pending_pop_q, pending_freeze_q, pending_value. Commit applies push/pop/freeze from these flops (gated by commit && !frozen); push_value = pending_value. The commit_payload/commit_keep/commit_taken ports and Queue's ras_commit_payload/keep/taken outputs are removed.
+- Invariants: the prediction register always holds the window last captured at stage_transfer, with packet_keep = stage_keep, so the first kept event is the same. A return's committed taken bit is FetchTop's override (bp_branch && slot_return && top_valid) computed in that same staging cycle, so staged_pop = ret && top_valid && keep matches; staged_freeze = jalr && !(ret && top_valid) && keep matches the old rule (a JALR call pushes and freezes).
+- Tradeoff: removes four commit-side classifiers, four PC + length adders and the priority chain (LUT savings unmeasured); adds two flops.
+- Validation: none (not simulated or synthesized).

@@ -19,11 +19,11 @@
 #define debug_printf(...) ((void)0)
 #define printf(...) ((void)0)
 #define setStats(enable) ((void)0)
-/* Unused part of the UART device window [0x110, RAM_BASE): the Crossbar
-   accepts these stores and the UART ignores them. The testbench watches. */
-#define EXIT_RUNS   REG32(0x1F4) /* Number_Of_Runs (for the score) */
-#define EXIT_CYCLES REG32(0x1F8) /* Dhrystone loop cycles (End - Begin mcycle) */
-#define EXIT_STATUS REG32(0x1FC) /* written last: 1 = pass, 2 = fail */
+/* UART alias words 0x800001F4..0x800001FC (UART offsets 5-7): the UART
+   ignores these stores. The testbench watches. */
+#define EXIT_RUNS   REG32(0x800001F4) /* Number_Of_Runs (for the score) */
+#define EXIT_CYCLES REG32(0x800001F8) /* Dhrystone loop cycles (End - Begin mcycle) */
+#define EXIT_STATUS REG32(0x800001FC) /* written last: 1 = pass, 2 = fail */
 
 #include <alloca.h>
 

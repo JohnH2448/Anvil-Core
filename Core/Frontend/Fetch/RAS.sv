@@ -8,7 +8,10 @@
 // redirects).
 //
 // Update (Queue commit): at the edge a prediction window commits to the FIFO,
-// the first RAS event among its kept slots is applied. Kept slots stop at the
+// the first RAS event among its kept slots is applied. The event is decided
+// when the window enters the prediction register (stage_transfer) and held in
+// flops until it commits (timing: no decode or adder before the stack write).
+// Kept slots stop at the
 // first taken prediction, so a call (JAL/JALR with rd = x1/x5, C.JAL, C.JALR)
 // or a predicted return ends the window unless it is an unpredicted JALR.
 //   call                  push PC + length
@@ -36,11 +39,9 @@ module RAS
     output logic top_valid,
     output fetch_pc_t top, // registered top, or the forwarded pending push
 
-    // Commit of the prediction register into the FIFO.
+    // Commit of the prediction register into the FIFO (its event was captured
+    // at stage_transfer).
     input logic commit,
-    input Definitions::BranchInput_ commit_payload [FETCH_SLOTS-1:0],
-    input logic commit_keep [FETCH_SLOTS-1:0],
-    input logic commit_taken [FETCH_SLOTS-1:0],
 
     // FORWARD_PUSH: the staging window as it transfers into the prediction
     // register (its kept slots), and whether that register holds a window.
@@ -107,65 +108,63 @@ module RAS
     fetch_pc_t top_reg;
     logic pending_push; // the window in the prediction register will push
 
-    // First RAS event in the committing window.
+    // First RAS event in the committing window, from the flops captured when
+    // it entered the prediction register (below).
     logic push, pop, freeze;
     fetch_pc_t push_value;
+    logic pending_q, pending_pop_q, pending_freeze_q;
+    fetch_pc_t pending_value;
     always_comb begin
-        logic done;
-        Kind_ k;
-        push = 1'b0;
-        pop = 1'b0;
-        freeze = 1'b0;
-        push_value = 'x;
-        done = 1'b0;
-        for (int unsigned i = 0; i < FETCH_SLOTS; i++) begin
-            k = classify(commit_payload[i].bp_instruction, commit_payload[i].bp_compressed);
-            if (!done && commit_keep[i] && commit_payload[i].bp_branch && (k.call || k.ret || k.jalr)) begin
-                done = 1'b1;
-                if (k.call) begin
-                    push = 1'b1;
-                    push_value = fetch_pc_t'(32'(commit_payload[i].bp_pc) +
-                        (commit_payload[i].bp_compressed ? 32'd2 : 32'd4));
-                end
-                // A return that committed taken was predicted from the top.
-                if (k.ret && commit_taken[i]) pop = 1'b1;
-                else if (k.jalr) freeze = 1'b1;
-            end
-        end
-        // (pending push is registered at transfer; see below)
-        if (!commit || frozen) begin
-            push = 1'b0;
-            pop = 1'b0;
-            freeze = 1'b0;
-        end
+        push = commit && !frozen && pending_q;
+        pop = commit && !frozen && pending_pop_q;
+        freeze = commit && !frozen && pending_freeze_q;
+        push_value = pending_value;
     end
-    // Pending push (FORWARD_PUSH), registered when the window enters the
-    // prediction register (timing: the read sees two flops and a mux, not the
-    // commit-payload decode and PC + length adder). Same first-event rule as
-    // the commit update, applied to the staging window and its kept slots.
-    logic staged_call;
+    // Window event, registered when the window enters the prediction register:
+    // the first RAS event among its kept slots. The same flops drive the
+    // forwarded push (FORWARD_PUSH) and the commit update. The window held in
+    // the prediction register is always the one last captured here.
+    // Timing: the value does not wait on keep (the direction predictions).
+    // Kept slots end at the first predicted-taken slot, so the first RAS event
+    // among the valid slots is either the first kept event (stage_keep set on
+    // it) or follows a taken non-RAS branch, in which case no event is kept
+    // and the value is unused. Only the 1-bit push flag reads stage_keep, and
+    // the PC + length sums are formed per slot ahead of the select.
+    // A return is predicted taken exactly when top_valid (FetchTop's override),
+    // read in this same staging cycle, so the pop matches the committed taken
+    // bit. A JALR that is not a predicted return freezes (after its push, if
+    // it is a call).
+    logic staged_call, staged_pop, staged_freeze;
     fetch_pc_t staged_value;
+    fetch_pc_t slot_next [FETCH_SLOTS];
+    for (genvar i = 0; i < FETCH_SLOTS; i++) begin : staged_sums
+        assign slot_next[i] = fetch_pc_t'(32'(branch_input[i].bp_pc) +
+            (branch_input[i].bp_compressed ? 32'd2 : 32'd4));
+    end
     always_comb begin
         logic done;
         Kind_ k;
         staged_call = 1'b0;
+        staged_pop = 1'b0;
+        staged_freeze = 1'b0;
         staged_value = 'x;
         done = 1'b0;
         for (int unsigned i = 0; i < FETCH_SLOTS; i++) begin
             k = classify(branch_input[i].bp_instruction, branch_input[i].bp_compressed);
-            if (!done && stage_keep[i] && branch_input[i].bp_branch && (k.call || k.ret || k.jalr)) begin
+            if (!done && branch_input[i].bp_branch && (k.call || k.ret || k.jalr)) begin
                 done = 1'b1;
-                staged_call = k.call;
-                staged_value = fetch_pc_t'(32'(branch_input[i].bp_pc) +
-                    (branch_input[i].bp_compressed ? 32'd2 : 32'd4));
+                staged_call = k.call && stage_keep[i];
+                staged_pop = k.ret && top_valid && stage_keep[i];
+                staged_freeze = k.jalr && !(k.ret && top_valid) && stage_keep[i];
+                staged_value = slot_next[i];
             end
         end
     end
-    logic pending_q;
-    fetch_pc_t pending_value;
     always_ff @(posedge clk) begin
         if (stage_transfer) begin
             pending_q <= staged_call;
+            pending_pop_q <= staged_pop;
+            pending_freeze_q <= staged_freeze;
             pending_value <= staged_value;
         end
     end

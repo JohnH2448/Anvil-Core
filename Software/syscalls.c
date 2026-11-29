@@ -18,19 +18,39 @@
 
 extern unsigned char __heap_start[];
 volatile uint32_t seconds;
+static uint64_t timer_interval;
+static uint64_t timer_deadline;
 
+static uint64_t read_mtime(void)
+{
+    uint32_t high, low;
+    do {
+        high = CLINT_MTIMEH;
+        low = CLINT_MTIME;
+    } while (high != CLINT_MTIMEH);
+    return ((uint64_t)high << 32) | low;
+}
+
+// Keep the compare high while replacing its low half, so no transient value
+// fires early.
+static void write_mtimecmp(uint64_t deadline)
+{
+    CLINT_MTIMECMPH = UINT32_MAX;
+    CLINT_MTIMECMP = (uint32_t)deadline;
+    CLINT_MTIMECMPH = (uint32_t)(deadline >> 32);
+}
+
+// mtime is never written: it stays monotonic for time/gettimeofday. Each tick
+// moves mtimecmp forward by one interval.
 void set_interval(uint64_t cycles)
 {
     clear_csr(mie, MIP_MTIP);
+    timer_interval = cycles;
     if (cycles == 0)
         return;
 
-    // Keep the compare high while replacing its low half.
-    CLINT_MTIMECMPH = UINT32_MAX;
-    CLINT_MTIMECMP = (uint32_t)cycles;
-    CLINT_MTIMECMPH = (uint32_t)(cycles >> 32);
-    CLINT_MTIMEH = 0;
-    CLINT_MTIME = 0;
+    timer_deadline = read_mtime() + cycles;
+    write_mtimecmp(timer_deadline);
     set_csr(mie, MIP_MTIP);
     set_csr(mstatus, MSTATUS_MIE);
 }
@@ -277,12 +297,11 @@ void trap_handler(unsigned long mcause, unsigned long mepc)
         CLINT_MSIP = 0;
         break;
     case MCAUSE_TIMER_IRQ:
-        CLINT_MTIMEH = 0;
-        CLINT_MTIME = 0;
+        // Writing mtimecmp past mtime drops MTIP. Drift-free: the deadline
+        // advances by whole intervals, independent of handler latency.
+        timer_deadline += timer_interval;
+        write_mtimecmp(timer_deadline);
         ++seconds;
-        while (UART_TX_BUSY & 1u) {
-        }
-        UART_TX_DATA = (uint8_t)seconds;
         break;
     case MCAUSE_EXTERNAL_IRQ:
         // The core clears the latched external interrupt on trap entry.

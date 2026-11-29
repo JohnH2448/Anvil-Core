@@ -16,6 +16,9 @@ module FrontendTop
     input logic [FETCH_WORDS*32-1:0] fetch_data,
     input logic fetch_valid,
     input logic [31:0] redirect_pc,
+    // redirect_pc lies outside the trimmed fetch PC range: every fetch until
+    // the next redirect is tagged INST_ACCESS_FAULT (sampled with redirect_fetch).
+    input logic redirect_fault,
     input logic redirect_fetch, // Registered recovery launch; pulses with redirect_taken.
     input logic redirect_taken, // Registered recovery pulse.
     input logic [AGE_WIDTH-1:0] redirect_slot,
@@ -23,7 +26,6 @@ module FrontendTop
     input logic redirect_trap, // Trap recovery: also clears the whole producer table.
     input TrapType_ interrupt_request, // Pending enabled interrupt; Decode tags a valid instruction.
     input logic stall,
-    input logic serial_active,
 
     // GShare training from BackendTop (registered, fires once per resolved
     // conditional branch). Ignored when ENABLE_GSHARE = 0.
@@ -43,10 +45,12 @@ module FrontendTop
 
     // Shared packet widths come from Parameters; reject inconsistent overrides.
     initial begin
-        if (ISSUE_WIDTH != ISSUE_WIDTH || EXECUTION_UNROLL != EXECUTION_UNROLL)
-            $fatal(1, "Configure issue width/unroll through Parameters to match shared packet widths");
-        if (ISSUE_WIDTH < 1 || ISSUE_WIDTH > 2 || EXECUTION_UNROLL < 1)
-            $fatal(1, "Frontend requires ISSUE_WIDTH 1..2 and EXECUTION_UNROLL >= 1");
+        if (ISSUE_WIDTH < 1 || ISSUE_WIDTH > 2)
+            $fatal(1, "ISSUE_WIDTH must be 1..2");
+        // Above 10 the divider would stop iterating (it always iterates; see
+        // Divider), and unroll past 3 measured no benefit.
+        if (EXECUTION_UNROLL < 1 || EXECUTION_UNROLL > 10)
+            $fatal(1, "EXECUTION_UNROLL must be 1..10");
         if (count_integer_lanes(0) == 0 || count_integer_lanes(1) == 0 || count_memory_lanes(0) == 0)
             $fatal(1, "Lane configuration must cover ALU, BRU and MEMORY; integer mask bits0/1 are ALU/BRU");
         if ((SUPPORT_MUL && count_integer_lanes(2) == 0) ||
@@ -98,6 +102,7 @@ module FrontendTop
         .fetch_request, .fetch_address, .fetch_data, .fetch_valid,
         .redirect_fetch(redirect_fetch),
         .redirect_pc(redirect_pc),
+        .redirect_fault(redirect_fault),
         .redirect_taken(redirect_taken),
         .serve_data_reg(serve_data_reg),
         .serve_rs1(serve_rs1),
@@ -137,7 +142,6 @@ module FrontendTop
         .redirect_trap(redirect_trap),
         .interrupt_request,
         .stall(stall),
-        .serial_active(serial_active),
         .serve_data_reg(serve_data_reg),
         .serve_rs1(serve_rs1),
         .serve_rs2(serve_rs2),

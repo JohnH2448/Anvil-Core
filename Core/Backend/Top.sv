@@ -48,6 +48,7 @@ module BackendTop
     // detected in the AGU. request_address is the full byte address;
     // request_data/request_mask are lane-shifted within the aligned word.
     output logic request_valid, request_write,
+    output logic request_direct, // direct send: crossbar blocks devices
     output logic [31:0] request_address, request_data,
     output logic [3:0] request_mask,
     output logic [1:0] request_size, // MemorySize_
@@ -60,7 +61,11 @@ module BackendTop
     localparam int MEMORY_BASE = 1 + INTEGER_LANE_COUNT;
     logic [31:0] forward_data [N-1:0][EXECUTION_UNROLL:0];
     logic forward_ready [N-1:0][EXECUTION_UNROLL:0];
+    // Early word forward flags (memory lanes only; 0 elsewhere).
+    logic forward_early [N-1:0][EXECUTION_UNROLL:0];
     logic [31:0] bypass_data [N-1:0], target [N-1:0];
+    // Slice bypass: each integer lane's execute-stage ALU result (lane 1 -> lane 2).
+    logic [31:0] slice_data [N-1:0];
     logic iteration_stall [N-1:0], redirect [N-1:0];
     logic [AGE_WIDTH-1:0] redirect_age [N-1:0];
     logic [RAS_RESTORE_W-1:0] redirect_ras_lane [N-1:0];
@@ -109,13 +114,12 @@ module BackendTop
 
     localparam int M = MEMORY_LANE_COUNT > 0 ? MEMORY_LANE_COUNT : 1;
     logic pending [M], candidate [M], early_load [M], present [M], returned [M], store [M], fault [M];
-    logic load_response [M]; // early word forward strobe per memory lane
     logic lsu_full; // registered LSU queue-full flag (posted stores)
     logic lsu_busy; // registered: LSU still holds entries
     // FENCE/FENCE.I at writeback waits (stall, no trap) until every posted
     // store has left the LSU, so the refetch and later accesses see them.
     wire fence_drain = writer_trap[SERIAL_WRITER] && serial_fence_i && lsu_busy;
-    logic return_error, cancel_checkin;
+    logic cancel_checkin;
     logic [31:0] return_data;
     logic [AGE_WIDTH-1:0] age [M];
     logic [31:0] address [M], data [M];
@@ -177,7 +181,7 @@ module BackendTop
             issue_older += RETIRE_WIDTH'(accept_vector[j] && issuer_packet[j].input_age < issuer_packet[0].input_age);
     end
     always_comb begin
-        retire_edge = (!stall || trap) && !reset;
+        retire_edge = !stall || trap;
         retire_count = '0;
         retire_older = '0;
         foreach (retiring[i]) begin
@@ -208,7 +212,7 @@ module BackendTop
             end
             // On a trap edge the group retires even under stall: the flush
             // clears it, so older survivors must commit now.
-            write_en[k] &= (!stall || trap) && !reset;
+            write_en[k] &= !stall || trap;
         end
     end
     if (!ENABLE_GSHARE) begin : no_training
@@ -227,16 +231,16 @@ module BackendTop
             for (genvar k = 0; k <= EXECUTION_UNROLL; k++) begin : no_forward
                 assign forward_data[i][k] = 'x;
                 assign forward_ready[i][k] = 1'b1;
+                assign forward_early[i][k] = 1'b0;
             end
             assign bypass_data[i] = 'x;
+            assign slice_data[i] = 'x;
             assign redirect[i] = 1'b0;
             assign redirect_ras_lane[i] = '0;
             assign redirect_age[i] = 'x;
             assign target[i] = 'x;
             assign writer_trap[SERIAL_WRITER] = result_trap[i];
-            SerialLane #(
-                .REGISTERED_INPUT(1)
-            ) lane (
+            SerialLane lane (
                 .clk, .reset, .stall, .iteration_stall_out(iteration_stall[i]),
                 .decoder_packet(decoder_packet[i]), .issuer_packet(issuer_packet[i]), .accept(accept_vector[i]), .recovery_flush(redirect_taken),
                 .trap_flush(trap),
@@ -257,20 +261,23 @@ module BackendTop
             logic final_ready;
             logic raw_train_valid, raw_train_taken;
             logic [PHT_INDEX_W-1:0] raw_train_pht;
-            for (genvar k = 0; k <= EXECUTION_UNROLL; k++)
+            for (genvar k = 0; k <= EXECUTION_UNROLL; k++) begin : no_early
                 assign forward_ready[i][k] = k == EXECUTION_UNROLL ? final_ready : 1'b1;
+                assign forward_early[i][k] = 1'b0;
+            end
             IntegerLane #(
                 .IS_ALU(EFFECTIVE_INTEGER_CAPS[i-1][0]),
                 .IS_BRU(EFFECTIVE_INTEGER_CAPS[i-1][1]),
                 .IS_MUL(EFFECTIVE_INTEGER_CAPS[i-1][2]),
                 .IS_DIV(EFFECTIVE_INTEGER_CAPS[i-1][3]),
-                .LANE_ID(i),
-                .REGISTERED_INPUT(1)
+                .LANE_ID(i)
             ) lane (
                 .clk, .reset, .stall, .iteration_stall_out(iteration_stall[i]),
                 .decoder_packet(decoder_packet[i]), .issuer_packet(issuer_packet[i]), .accept(accept_vector[i]), .recovery_flush(redirect_taken), .trap_flush(trap),
                 .forward_data, .forward_ready, .forward_data_out(forward_data[i]), .forward_ready_out(final_ready),
+                .forward_early, .early_data(return_data),
                 .bypass_data, .bypass_data_out(bypass_data[i]),
+                .slice_data_in(slice_data[INTEGER_LANE_COUNT >= 2 ? 1 : i]), .slice_data_out(slice_data[i]),
                 .redirect_taken(redirect), .redirect_age, .redirect_taken_out(redirect[i]),
                 .redirect_age_out(redirect_age[i]), .redirect_pc_out(target[i]),
                 .train_valid_out(raw_train_valid), .train_taken_out(raw_train_taken), .train_pht_out(raw_train_pht),
@@ -302,16 +309,17 @@ module BackendTop
             end
         end else if (ACTIVE) begin : memory_lane
             assign redirect_ras_lane[i] = '0; // no BRU
+            assign slice_data[i] = 'x;
             MemoryLane #(
                 .IS_MEMORY(EFFECTIVE_MEMORY_CAPS[i-MEMORY_BASE][0]),
                 .IS_ATOMIC(0),
                 .IS_FLOAT(EFFECTIVE_MEMORY_CAPS[i-MEMORY_BASE][2]),
-                .LANE_ID(i),
-                .REGISTERED_INPUT(1)
+                .LANE_ID(i)
             ) lane (
                 .clk, .reset, .stall, .iteration_stall_out(iteration_stall[i]),
                 .decoder_packet(decoder_packet[i]), .issuer_packet(issuer_packet[i]), .accept(accept_vector[i]), .recovery_flush(redirect_taken),
                 .forward_data, .forward_ready, .forward_data_out(forward_data[i]), .forward_ready_out(forward_ready[i]),
+                .forward_early, .early_data(return_data), .forward_early_out(forward_early[i]),
                 .bypass_data, .bypass_data_out(bypass_data[i]),
                 .redirect_taken(redirect), .redirect_age, .redirect_taken_out(redirect[i]),
                 .redirect_age_out(redirect_age[i]), .redirect_pc_out(target[i]),
@@ -325,8 +333,7 @@ module BackendTop
                 .request_address(address[i-MEMORY_BASE]), .request_data(data[i-MEMORY_BASE]), .request_mask(mask[i-MEMORY_BASE]), .request_size(size[i-MEMORY_BASE]), .request_fault(fault[i-MEMORY_BASE]),
                 .wb_trap(trap), .cancel_checkin,
                 .request_write(store[i-MEMORY_BASE]),
-                .response_valid(returned[i-MEMORY_BASE]), .response_error(return_error), .response_data(return_data),
-                .response_early(load_response[i-MEMORY_BASE])
+                .response_valid(returned[i-MEMORY_BASE]), .response_data(return_data)
             );
             assign writer_trap[PORT] = result_trap[i];
         end else begin : inactive
@@ -344,8 +351,10 @@ module BackendTop
             for (genvar k = 0; k <= EXECUTION_UNROLL; k++) begin : no_forward
                 assign forward_data[i][k] = 'x;
                 assign forward_ready[i][k] = 1'b1;
+                assign forward_early[i][k] = 1'b0;
             end
             assign bypass_data[i] = 'x;
+            assign slice_data[i] = 'x;
         end
     end
 
@@ -447,12 +456,13 @@ module BackendTop
     if (MEMORY_LANE_COUNT > 0) begin : memory_bus
         LoadStoreUnit lsu (
             .clk, .reset, .advance(!stall), .trap, .cancel_checkin, .pending, .candidate, .early_load, .present, .fault, .age, .address, .data, .mask, .size, .store,
-            .returned, .load_response, .return_error, .return_data, .request_valid, .request_ready, .request_address, .request_data,
+            .returned, .return_data, .request_valid, .request_direct, .request_ready, .request_address, .request_data,
             .request_mask, .request_size, .request_write, .response_valid, .response_data, .response_ready,
             .full(lsu_full), .busy(lsu_busy)
         );
     end else begin : no_memory_bus
         assign request_valid = 0;
+        assign request_direct = 0;
         assign response_ready = 0;
         assign lsu_full = 0;
         assign lsu_busy = 0;

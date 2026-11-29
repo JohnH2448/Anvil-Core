@@ -96,7 +96,7 @@ module ProducerTable
                     owners[stage][slot] <= incoming;
                     ready[stage][slot] <= producer_capture_ready(
                         UNROLLED_W'(stage + 1), incoming.capability,
-                        EXECUTION_UNROLL, DIVIDER_AUTO_PIPE);
+                        EXECUTION_UNROLL);
                 end
             end
         end

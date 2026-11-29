@@ -26,6 +26,11 @@ module Divider
     if (DIVIDER_AUTO_PIPE<1 || DIVIDER_AUTO_PIPE>4) begin : invalid_configuration
         initial $fatal(1,"DividerParallel DIVIDER_AUTO_PIPE must be in 1..4");
     end
+    // The divider always iterates: the lane's final slot falls inside the
+    // pipeline (guaranteed by EXECUTION_UNROLL <= 10 and DIVIDER_AUTO_PIPE <= 4).
+    if (ITERATION_INDEX > STAGES+1) begin : not_iterating
+        initial $fatal(1,"Divider: EXECUTION_UNROLL past the divider latency is not supported");
+    end
 
     logic signed_op, neg_a, neg_b;
     logic [31:0] a_magnitude, b_magnitude;
@@ -60,24 +65,20 @@ module Divider
     // in the region: its stall holds everything upstream. Set on the edge it
     // latches into the first region register, cleared on the edge the final
     // stage's result is captured by the lane. Stall stays asserted through capture.
-    if (ITERATION_INDEX > STAGES+1) begin : no_iteration
-        assign iteration_stall = 1'b0;
-    end else begin : iteration_region
-        logic entering, busy;
-        if (ITERATION_INDEX == 0) begin : enter_magnitude
-            assign entering = !stall && valid_in && !flush;
-        end else if (ITERATION_INDEX == 1) begin : enter_first_stage
-            assign entering = !stall && magnitude_valid;
-        end else begin : enter_stage
-            assign entering = !stall && stage_valid[ITERATION_INDEX-2];
-        end
-        always_ff @(posedge clk) begin
-            if (reset) busy <= 1'b0;
-            else if (busy) busy <= !valid_out;
-            else busy <= entering;
-        end
-        assign iteration_stall = busy;
+    logic entering, busy;
+    if (ITERATION_INDEX == 0) begin : enter_magnitude
+        assign entering = !stall && valid_in && !flush;
+    end else if (ITERATION_INDEX == 1) begin : enter_first_stage
+        assign entering = !stall && magnitude_valid;
+    end else begin : enter_stage
+        assign entering = !stall && stage_valid[ITERATION_INDEX-2];
     end
+    always_ff @(posedge clk) begin
+        if (reset) busy <= 1'b0;
+        else if (busy) busy <= !valid_out;
+        else busy <= entering;
+    end
+    assign iteration_stall = busy;
     assign valid_out = stage_valid[STAGES];
     logic [31:0] final_quotient, final_remainder;
     logic final_q_neg, final_r_neg, final_rem_op;

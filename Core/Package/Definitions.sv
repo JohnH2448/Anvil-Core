@@ -60,6 +60,7 @@ package Definitions;
         logic predicted_taken;
         logic [DerivedParameters::PHT_INDEX_W-1:0] pht_index; // GShare index (0 when off)
         logic [DerivedParameters::RAS_CHECK_W-1:0] ras_rs1; // RAS: rs1 that makes a predicted return correct (0 when off)
+        logic ras_imm_zero; // RAS: the JALR offset is zero (only those can be correct returns)
         logic [DerivedParameters::RAS_SNAP_W-1:0] ras_snap; // RAS repair: window snapshot (0 when off)
         logic is_compressed;
     } DecodeBru_;
@@ -147,6 +148,12 @@ package Definitions;
         logic [DerivedParameters::UNROLL_WIDTH-1:0] forward_index_2;
         logic read_reg_file_2;
         logic use_bypass_2; // mutually exclusive with read_reg_file_2
+        // Slice bypass (SLICE_BYPASS_ON): the operand is the same-group older
+        // ALU op's result, taken from integer lane 1's ALU in the execute
+        // cycle. Set only for an ALU op issued to lane 2. Overrides the
+        // forward/RF/bypass fields above.
+        logic slice_1;
+        logic slice_2;
         logic [DerivedParameters::AGE_WIDTH-1:0] input_age;
     } IssuerPacket_;
 
@@ -164,14 +171,12 @@ package Definitions;
     // and memory lanes forward to integer/memory consumers (serial lanes never
     // forward; FP lanes search their own operands). Issue's watch bits and
     // BackendTop's stall OR are both generated from this function, and it must
-    // match IntegerLane's MUL_ITERATES/DIV_ITERATES.
+    // match IntegerLane's MUL_ITERATES (the divider always iterates).
     function automatic logic forward_slot_dynamic(input int lane, input int index);
-        int div_latency;
-        div_latency = (32 + Parameters::DIVIDER_AUTO_PIPE - 1) / Parameters::DIVIDER_AUTO_PIPE + 2;
         if (lane >= 1 && lane <= Parameters::INTEGER_LANE_COUNT) begin
             return index == Parameters::EXECUTION_UNROLL &&
                 ((DerivedParameters::EFFECTIVE_INTEGER_CAPS[lane-1][2] && Parameters::EXECUTION_UNROLL == 1) ||
-                 (DerivedParameters::EFFECTIVE_INTEGER_CAPS[lane-1][3] && Parameters::EXECUTION_UNROLL <= div_latency));
+                 DerivedParameters::EFFECTIVE_INTEGER_CAPS[lane-1][3]);
         end
         if (lane > Parameters::INTEGER_LANE_COUNT &&
             lane <= Parameters::INTEGER_LANE_COUNT + Parameters::MEMORY_LANE_COUNT) begin
@@ -202,15 +207,11 @@ package Definitions;
     function automatic logic producer_capture_ready(
         input logic [DerivedParameters::UNROLLED_W-1:0] index,
         input Enumerations::DecodeCapability_ capability,
-        input int unsigned execution_unroll,
-        input int unsigned divider_auto_pipe
+        input int unsigned execution_unroll
     );
-        int unsigned div_ready;
         // Configuration-only arithmetic folds to constants at each call site.
         // Compare before capability selection: never subtract from a threshold
         // selected by capability, which can infer a wide carry chain.
-        // Includes the divider's registered raw-result stage ahead of sign correction.
-        div_ready = (32 + divider_auto_pipe - 1) / divider_auto_pipe + 3;
         if (index >= execution_unroll + 1) return 1'b1; // RF after capture
         // FP-produced integer results are usable only once captured into RF.
         if (Parameters::SUPPORT_FLOAT &&
@@ -225,11 +226,10 @@ package Definitions;
                 if (execution_unroll <= 1) return 1'b1;
                 return index >= 1;
             end
+            // The divider always iterates: ready once captured in the final slot.
             Enumerations::CAP_DIV: begin
                 if (execution_unroll <= 1) return 1'b1;
-                if (execution_unroll < div_ready)
-                    return index >= execution_unroll - 1;
-                return index >= div_ready - 1;
+                return index >= execution_unroll - 1;
             end
             Enumerations::CAP_SYSTEM, Enumerations::CAP_CSR:
                 return index >= execution_unroll;

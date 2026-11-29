@@ -20,9 +20,12 @@ set_input_delay -clock frontend_clk -max 3.250 $late_controls
 set_input_delay -clock frontend_clk -min 2.000 $late_controls
 
 # Relaxed controls arrive at 20% of the period (4 ns remains internally).
-set easy_controls [get_ports {reset serial_active interrupt_request[*]}]
+set easy_controls [get_ports {reset interrupt_request[*]}]
 set_input_delay -clock frontend_clk -max 1.000 $easy_controls
-set_input_delay -clock frontend_clk -min 0.500 [get_ports {serial_active interrupt_request[*]}]
+set_input_delay -clock frontend_clk -min 0.500 [get_ports {interrupt_request[*]}]
+# interrupt_request is a SerialLane flop (registered 2026-11-28): clock-to-Q
+# plus the backend-to-frontend route. The pre-register SystemTop run measured
+# that route at ~0.9 ns, so 1.0 ns is an unmeasured estimate for the flop.
 # Reset is modeled as arriving 1 ns after the reference edge for both checks.
 set_input_delay -clock frontend_clk -min 1.000 [get_ports reset]
 

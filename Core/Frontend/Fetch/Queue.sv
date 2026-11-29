@@ -8,10 +8,12 @@ module Queue
     // Standard Inputs
     input logic clk,
     input logic reset,
-    input logic flush,
 
     // Redirect Inputs
     input logic [31:0] redirect_pc,
+    // redirect_pc lies outside the trimmed fetch PC range: every fetch until
+    // the next redirect is tagged INST_ACCESS_FAULT (sampled with redirect_fetch).
+    input logic redirect_fault,
     // RAS top (registered top or forwarded pending push), for return-kind
     // BTB steers. Unused without the RAS.
     input fetch_pc_t ras_top,
@@ -68,9 +70,6 @@ module Queue
     output logic ras_stage_transfer, ras_prediction_valid,
     output logic ras_stage_keep [FETCH_WORDS*2-1:0],
     output logic ras_commit,
-    output BranchInput_ ras_commit_payload [FETCH_WORDS*2-1:0],
-    output logic ras_commit_keep [FETCH_WORDS*2-1:0],
-    output logic ras_commit_taken [FETCH_WORDS*2-1:0],
 
     // Global backend stall. Applied only as the final select of serve, FIFO
     // pointer and real_pc next state, never inside their arithmetic.
@@ -524,15 +523,8 @@ module Queue
         for (int unsigned i = 0; i < FETCH_SLOTS; i++)
             early_lookup_pc[i] = fetch_pc_t'(32'(response_pc_reg) + i*2);
 
-    // RAS update interface: the committing window, straight from registers.
+    // RAS update: the committing window's event was captured at stage_transfer.
     assign ras_commit = packet_commit;
-    always_comb begin
-        for (int unsigned i = 0; i < FETCH_SLOTS; i++) begin
-            ras_commit_payload[i] = prediction_payload[i];
-            ras_commit_keep[i] = packet_keep[i] && prediction_stage_valid; // also read uncommitted (RAS push forwarding)
-            ras_commit_taken[i] = packet_lane_taken[i];
-        end
-    end
 
     // Staging Register to Prediction Register Transfer Gate Bit
     assign stage_transfer = fetch_staging_reg_valid &&
@@ -581,11 +573,8 @@ module Queue
             real_pc <= RESET_VECTOR;
             prefetch_pc <= fetch_pc_t'(RESET_VECTOR);
             response_pc_reg <= fetch_pc_t'(RESET_VECTOR);
-            fetch_staging_reg <= '0;
             fetch_staging_pc <= fetch_pc_t'(RESET_VECTOR);
-            staging_occupied <= 1'b0;
-            fetch_branch_reg <= '0;
-            fetch_c_reg <= '0;
+            staging_occupied <= 1'b0; // fetch_staging_reg/branch/c are payload
             for (int unsigned i = 0; i < FETCH_SLOTS; i++) fetch_lane_pc[i] <= fetch_pc_t'(RESET_VECTOR + i*2);
         end else begin
             // Tracks Memory Response Address and Consumed Instruction PC
@@ -623,7 +612,7 @@ module Queue
         // and keeps the partial: a sequential fix resumes into its second half.
         if (reset || reset_reg || redirect_taken || (!ENABLE_BTB && packet_commit && packet_taken)) begin
             prediction_stage_valid <= 1'b0;
-            prediction_pc <= '0;
+            prediction_pc <= 'x;
             packet_push_count <= '0;
             for (int unsigned i = 0; i < FETCH_SLOTS; i++) begin
                 prediction_rs1[i] <= 'x;
@@ -703,12 +692,21 @@ module Queue
     logic prediction_pc_wrapped [FETCH_SLOTS];
     TrapType_ prediction_trap [FETCH_SLOTS];
     TrapType_ fifo_trap [FETCH_FIFO_WORDS];
+    // Set by a redirect whose target is outside the trimmed PC range, cleared by
+    // the next redirect (the fault's own trap entry). Windows fetched meanwhile
+    // are garbage aliases; every instruction in them faults, and the oldest one
+    // traps. Windows in flight at the redirect are flushed by it.
+    logic fetch_fault;
+    always_ff @(posedge clk) begin
+        if (reset || reset_reg) fetch_fault <= 1'b0;
+        else if (redirect_fetch) fetch_fault <= redirect_fault;
+    end
     for (genvar lane = 0; lane < FETCH_SLOTS; lane++) begin : prediction_legality
         // Wraps are legal when memory is the full address space.
-        assign prediction_pc_wrapped[lane] = !FULL_ADDRESS_SPACE &&
+        assign prediction_pc_wrapped[lane] = !FULL_ADDRESS_SPACE && (fetch_fault ||
             (packet_lane_taken[lane] ? prediction_result[lane].bp_target_wrapped :
             (fetch_pc_t'(~prediction_payload[lane].bp_pc) <
-             (prediction_payload[lane].bp_compressed ? 32'd2 : 32'd4)));
+             (prediction_payload[lane].bp_compressed ? 32'd2 : 32'd4))));
         InstructionLegality legality (
             .instruction(prediction_payload[lane].bp_instruction),
             .is_compressed(prediction_payload[lane].bp_compressed),

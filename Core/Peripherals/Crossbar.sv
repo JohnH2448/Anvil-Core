@@ -1,46 +1,47 @@
-// Crossbar: the core's data bus and fetch port onto the CLINT, the UART and
-// the shared instruction/data RAM.
-//   [0, UART_BASE)           CLINT (data only; fetches there read zero)
-//   [UART_BASE, RAM_BASE)    UART  (data only; fetches there read zero)
-//   [RAM_BASE, MAX_MEMORY_ADDRESS]        RAM (data and fetch)
-//   above MAX_MEMORY_ADDRESS              data: error; fetch: reads zero
+// Crossbar: routes the core's data bus and fetch port to the CLINT, the UART
+// and the shared instruction/data RAM.
+//   address[31] = 0                 RAM   (data and fetch), [0, MAX_MEMORY_ADDRESS]
+//   address[31] = 1, address[8] = 0 CLINT (data only), base 0x8000_0000
+//   address[31] = 1, address[8] = 1 UART  (data only), base 0x8000_0100
+// The region decode is two address bits, no compares.
 //
-// Arbitration for the RAM: data first, then fetch. The RAM is banked, so the
-// fetch loses only when a data request claims a bank the fetch window needs.
-// A denied fetch returns fetch_valid = 0 the next cycle and Fetch re-requests
-// the same address.
+// The request bus (write, address, wdata, mask) is not routed through here:
+// SystemTop fans it out to every target unchanged. The crossbar only:
+//   - decodes the region into one enable per target,
+//   - remembers which target owes the next response, and muxes it.
+// Targets see the whole address. A device decodes only its offset bits, so it
+// aliases across its region.
 //
-// The bus never reports errors: the core detects every memory trap in the
-// AGU. As a safeguard, misaligned (address/size) and out-of-range data
-// accesses (which only a discarded direct-send load can present) perform no
-// access.
+// Fetch needs no arbitration: every RAM bank is dual-ported (port A fetch,
+// port B data), so the fetch port passes straight through.
+//
+// The bus never reports errors and performs no fault checks: the core detects
+// every memory trap in the AGU and never queues a faulting access. The one
+// exception is a direct-send load (request_direct), which leaves before its
+// AGU checks resolve. Device enables are gated off for it, so it reads RAM at
+// most and has no side effect. A device-half direct send enables nothing; it
+// still gets a (garbage) response, which the LSU discards and resends.
 //
 // Timing structure:
-//   - Fetch arbitration and the RAM bank address select use an early data
-//     "claim" (request valid + bank bits), never the region/fault decode. A
-//     device or faulting request still claims its bank for that cycle, which
-//     only costs a fetch retry.
-//   - The region/fault decode (high address bits, arriving last from the AGU)
-//     drives only the target enables and the registered response flags.
-//   - No response backpressure: every target answers in one cycle, and the
-//     LSU accepts a response whenever one is owed (response_ready is high
-//     whenever anything is outstanding). So request_ready is constant and the
-//     response is the target's output in its single response cycle, with no
-//     hold register. A simulation check guards the assumption.
+//   - The region decode (address bits 31 and 8) drives the target enables
+//     and the registered response select. Devices register their enables on
+//     arrival.
+//   - No response backpressure: every target answers in the cycle after its
+//     request, and the LSU accepts a response whenever one is owed. So
+//     request_ready is constant and the response is the selected target's
+//     output in that cycle, with no hold register. A simulation check guards
+//     the assumption.
 module Crossbar
     import Parameters::*;
     import DerivedParameters::*;
     import Enumerations::*;
-#(
-    parameter logic [31:0] UART_BASE = 32'h0000_0100
-)(
+(
     input logic clk, reset,
 
-    // Core data bus
-    input logic request_valid, request_write,
-    input logic [31:0] request_address, request_data,
-    input logic [3:0] request_mask,
-    input logic [1:0] request_size, // MemorySize_
+    // Core data bus (request fields other than valid go straight to targets)
+    input logic request_valid,
+    input logic request_direct, // direct send: never enable a device
+    input logic [31:0] request_address,
     output logic request_ready,
     output logic response_valid,
     output logic [31:0] response_data,
@@ -52,85 +53,34 @@ module Crossbar
     output logic [FETCH_WORDS*32-1:0] fetch_data,
     output logic fetch_valid,
 
-    // CLINT
-    output logic clint_enable, clint_write,
-    output logic [31:0] clint_address, clint_wdata,
-    output logic [3:0] clint_mask,
+    // Target enables and read data
+    output logic clint_enable,
     input logic [31:0] clint_rdata,
-
-    // UART
-    output logic uart_enable, uart_write,
-    output logic [31:0] uart_address, uart_wdata,
-    output logic [3:0] uart_mask,
+    output logic uart_enable,
     input logic [31:0] uart_rdata,
-
-    // RAM
-    output logic ram_data_claim, ram_data_enable, ram_data_write,
-    output logic [31:0] ram_data_address, ram_data_wdata,
-    output logic [3:0] ram_data_mask,
+    output logic ram_data_enable,
     input logic [31:0] ram_data_rdata,
     output logic ram_fetch_enable,
     output logic [31:0] ram_fetch_address,
     input logic [FETCH_WORDS*32-1:0] ram_fetch_data
 );
-    localparam int unsigned BANKS = 2 ** $clog2(FETCH_WORDS + 1);
-    localparam int unsigned BANK_W = $clog2(BANKS);
-    localparam int unsigned WINDOW = FETCH_WORDS + 1;
-
-    initial begin
-        if (UART_BASE + 32'h20 > RAM_BASE) $error("Crossbar: the UART window must end at or below RAM_BASE");
-    end
-
     // ------------------------------------------------------------ data decode
-    // Only aligned accesses proceed, so the word address bounds the access:
-    // an aligned access never crosses its word, and MAX_MEMORY_ADDRESS ends a word.
-    logic misaligned, out_of_range, to_ram, to_clint, to_uart;
+    logic to_ram, to_clint, to_uart;
     always_comb begin
-        misaligned = 1'b1; // Reserved size encoding faults.
-        unique case (MemorySize_'(request_size))
-            MEM_BYTE: misaligned = 1'b0;
-            MEM_HALF: misaligned = request_address[0];
-            MEM_WORD: misaligned = request_address[1:0] != 2'b00;
-        endcase
-        out_of_range = !FULL_ADDRESS_SPACE && request_address[31:2] > MAX_MEMORY_ADDRESS[31:2];
-        to_clint = request_address[31:2] < UART_BASE[31:2];
-        to_uart = !to_clint && request_address[31:2] < RAM_BASE[31:2];
-        to_ram = !to_clint && !to_uart && !out_of_range;
+        to_ram = !request_address[31];
+        to_uart = request_address[31] && request_address[8];
+        to_clint = request_address[31] && !request_address[8];
     end
 
-    wire fault = misaligned || out_of_range;
     assign request_ready = 1'b1;
+    assign clint_enable = request_valid && !request_direct && to_clint;
+    assign uart_enable = request_valid && !request_direct && to_uart;
+    // One address bit: a device access must not touch the RAM (its truncated
+    // row index would alias real RAM).
+    assign ram_data_enable = request_valid && to_ram;
 
-    assign clint_enable = request_valid && !fault && to_clint;
-    assign uart_enable = request_valid && !fault && to_uart;
-    assign ram_data_enable = request_valid && !fault && to_ram;
-    assign ram_data_claim = request_valid;
-    assign clint_write = request_write;
-    assign uart_write = request_write;
-    assign ram_data_write = request_write;
-    assign clint_address = request_address;
-    assign uart_address = request_address - UART_BASE;
-    assign ram_data_address = request_address;
-    assign clint_wdata = request_data;
-    assign uart_wdata = request_data;
-    assign ram_data_wdata = request_data;
-    assign clint_mask = request_mask;
-    assign uart_mask = request_mask;
-    assign ram_data_mask = request_mask;
-
-    // ------------------------------------------------------------ arbitration
-    // Banks are word index mod BANKS = address[BANK_W+1:2]. The fetch window
-    // covers WINDOW consecutive banks starting at the fetch word. Uses the
-    // early claim only (valid + low address bits).
-    logic [BANK_W-1:0] data_bank, fetch_bank, distance;
-    logic conflict;
-    always_comb begin
-        data_bank = request_address[BANK_W+1:2];
-        fetch_bank = fetch_address[BANK_W+1:2];
-        distance = data_bank - fetch_bank;
-        conflict = ram_data_claim && distance < BANK_W'(WINDOW);
-    end
-    assign ram_fetch_enable = fetch_request && !conflict;
+    // ------------------------------------------------------------ fetch
+    assign ram_fetch_enable = fetch_request;
     assign ram_fetch_address = fetch_address;
 
     always_ff @(posedge clk) begin
@@ -138,20 +88,16 @@ module Crossbar
         else fetch_valid <= ram_fetch_enable;
     end
     assign fetch_data = ram_fetch_data;
-    // Out-of-range fetch words read zero (illegal instruction).
 
     // ------------------------------------------------------------ data response
-    // One response cycle per accepted request; the target outputs are valid in
-    // exactly that cycle.
+    // The only state: who answers in the next cycle. Every target broadcasts
+    // its read data unconditionally; this mux picks the owner.
     logic from_ram, from_uart;
     always_ff @(posedge clk) begin
-        if (reset) begin
-            response_valid <= 1'b0;
-        end else begin
-            response_valid <= request_valid;
-            from_ram <= to_ram;
-            from_uart <= to_uart;
-        end
+        if (reset) response_valid <= 1'b0;
+        else response_valid <= request_valid;
+        from_ram <= to_ram;
+        from_uart <= to_uart;
     end
     assign response_data = from_ram ? ram_data_rdata : from_uart ? uart_rdata : clint_rdata;
 

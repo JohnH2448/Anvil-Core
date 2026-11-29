@@ -269,7 +269,7 @@ Duplicate writes are resolved before buffer capture, so downstream matches can f
 flowchart LR
   DQ["Decode FIFO outputs"] --> CONTRACT["IssueContract
 registered readiness + hazards
-validity + live serial_active
+validity
 oldest-first prefix"]
   DQ --> ALLOC["Lane preselection
 capabilities + validity

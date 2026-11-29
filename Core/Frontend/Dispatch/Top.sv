@@ -12,7 +12,6 @@ module DispatchTop
     input logic redirect_trap,
     input TrapType_ interrupt_request,
     input logic stall,
-    input logic serial_active,
 
     // FetchTop serve interface
     input logic [31:0] serve_data_reg [ISSUE_WIDTH-1:0],
@@ -52,6 +51,7 @@ module DispatchTop
     LaneType_ lane_types_out [ISSUE_WIDTH-1:0];
     logic packets_valid [ISSUE_WIDTH-1:0];
     logic group_raw [ISSUE_WIDTH-1:0];
+    logic slice_rs1 [ISSUE_WIDTH-1:0], slice_rs2 [ISSUE_WIDTH-1:0];
     logic group_resource_bad [ISSUE_WIDTH-1:0];
     logic operands_ready [ISSUE_WIDTH-1:0];
     logic [ISSUE_WIDTH-1:0] rs1_buffer_match [ISSUE_WIDTH-1:0];
@@ -121,6 +121,8 @@ module DispatchTop
         .lane_types_out(lane_types_out),
         .packets_valid(packets_valid),
         .group_raw(group_raw),
+        .slice_rs1(slice_rs1),
+        .slice_rs2(slice_rs2),
         .group_resource_bad(group_resource_bad),
         .operands_ready(operands_ready),
         .rs1_buffer_match(rs1_buffer_match),
@@ -154,11 +156,12 @@ module DispatchTop
         .reset(reset),
         .redirect_taken(redirect_taken),
         .stall(stall),
-        .serial_active(serial_active),
         .packets_out(packets_out),
         .lane_types_out(lane_types_out),
         .packets_valid(packets_valid),
         .group_raw(group_raw),
+        .slice_rs1(slice_rs1),
+        .slice_rs2(slice_rs2),
         .group_resource_bad(group_resource_bad),
         .operands_ready(operands_ready),
         .rs1_buffer_match(rs1_buffer_match),

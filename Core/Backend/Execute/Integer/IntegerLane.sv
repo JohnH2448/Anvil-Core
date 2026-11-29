@@ -8,7 +8,6 @@ module IntegerLane
     parameter unsigned IS_BRU = 1,
     parameter unsigned IS_MUL = 1,
     parameter unsigned IS_DIV = 1,
-    parameter bit REGISTERED_INPUT = 1'b0,
     parameter unsigned LANE_ID = 0 // 0 is first
 )(
     // Standard Inputs
@@ -25,6 +24,11 @@ module IntegerLane
     // Forwarding Inputs
     input logic [31:0] forward_data [TOTAL_LANE_COUNT-1:0][EXECUTION_UNROLL:0], // used by all valid int forward points
     input logic forward_ready [TOTAL_LANE_COUNT-1:0][EXECUTION_UNROLL:0], // tie all non iterative/memory points to 1 in top
+    // Early word forward (ENABLE_EARLY_WORD_FORWARD): forward_early marks the
+    // forward point whose word-load response is on early_data this cycle. The
+    // response enters each operand at the last mux level (timing).
+    input logic forward_early [TOTAL_LANE_COUNT-1:0][EXECUTION_UNROLL:0],
+    input logic [31:0] early_data,
 
     // Forwarding Outputs
     output logic [31:0] forward_data_out [EXECUTION_UNROLL:0],
@@ -35,6 +39,11 @@ module IntegerLane
 
     // Bypass Outputs
     output logic [31:0] bypass_data_out,
+
+    // Slice bypass (SLICE_BYPASS_ON): lane 1 exports its execute-stage ALU
+    // result; lane 2 takes it as a same-cycle ALU input.
+    input logic [31:0] slice_data_in,
+    output logic [31:0] slice_data_out,
 
     // Redirect Inputs
     input logic redirect_taken [TOTAL_LANE_COUNT-1:0],
@@ -93,12 +102,9 @@ module IntegerLane
     // Stage 0 is decode, stage 1 selects operands, execution starts at 2.
     localparam int unsigned LAST_EXECUTION_STAGE = EXECUTION_UNROLL + 1;
     localparam int unsigned MUL_RESULT_STAGE = LAST_EXECUTION_STAGE < 3 ? LAST_EXECUTION_STAGE : 3;
-    // Digit stages plus the magnitude latch and the registered raw result.
-    localparam int unsigned DIV_RESULT_LATENCY = (32 + DIVIDER_AUTO_PIPE - 1) / DIVIDER_AUTO_PIPE + 2;
-    localparam int unsigned DIV_RESULT_STAGE = LAST_EXECUTION_STAGE < DIV_RESULT_LATENCY + 2 ?
-        LAST_EXECUTION_STAGE : DIV_RESULT_LATENCY + 2;
     localparam bit MUL_ITERATES = EXECUTION_UNROLL == 1;
-    localparam bit DIV_ITERATES = EXECUTION_UNROLL <= DIV_RESULT_LATENCY;
+    // The divider always iterates (EXECUTION_UNROLL <= 10): its result is
+    // captured in the final slot.
     logic reset_active;
     assign reset_active = reset || reset_reg;
 
@@ -149,24 +155,10 @@ module IntegerLane
     // Payload advances through bubbles; validity has one owner below.
     // Global stall must still preserve the packet waiting for operands.
     wire input_valid = accept;
-    if (REGISTERED_INPUT) begin : frontend_capture
-        assign decoder_payload[0] = decoder_packet;
-        assign issuer_payload[0] = issuer_packet;
-        assign operand_present = input_valid;
-        assign valid_payload[0] = operand_present && !any_redirect && !recovery_flush;
-    end else begin : local_capture
-        logic captured_valid;
-        assign operand_present = captured_valid;
-        assign valid_payload[0] = operand_present && !any_redirect;
-        always_ff @(posedge clk) begin
-            if (reset_active) captured_valid <= 1'b0;
-            else if (!stall) captured_valid <= input_valid && !any_redirect;
-            if (!stall) begin
-                decoder_payload[0] <= decoder_packet;
-                issuer_payload[0] <= issuer_packet;
-            end
-        end
-    end
+    assign decoder_payload[0] = decoder_packet;
+    assign issuer_payload[0] = issuer_packet;
+    assign operand_present = input_valid;
+    assign valid_payload[0] = operand_present && !any_redirect && !recovery_flush;
 
     // Forwarding Decision and Stall Logic
     // Registered forwarding comes only from integer and memory lanes at indices
@@ -176,22 +168,27 @@ module IntegerLane
     logic [31:0] forward_data_1;
     logic [31:0] forward_data_2;
     logic forward_ready_1, forward_ready_2;
+    logic forward_early_1, forward_early_2;
     always_comb begin
         forward_data_1 = 'x;
         forward_data_2 = 'x;
         forward_ready_1 = 1'bx; // Unmatched is structurally impossible.
         forward_ready_2 = 1'bx;
+        forward_early_1 = 1'bx;
+        forward_early_2 = 1'bx;
         for (int lane = 1; lane <= INTEGER_LANE_COUNT + MEMORY_LANE_COUNT; lane++) begin
             for (int index = 1; index <= EXECUTION_UNROLL; index++) begin
                 if (issuer_payload[0].forward_lane_1 == LANE_WIDTH'(lane) &&
                     (EXECUTION_UNROLL == 1 || issuer_payload[0].forward_index_1 == UNROLL_WIDTH'(index))) begin
                     forward_data_1 = forward_data[lane][index];
                     forward_ready_1 = forward_ready[lane][index];
+                    forward_early_1 = forward_early[lane][index];
                 end
                 if (issuer_payload[0].forward_lane_2 == LANE_WIDTH'(lane) &&
                     (EXECUTION_UNROLL == 1 || issuer_payload[0].forward_index_2 == UNROLL_WIDTH'(index))) begin
                     forward_data_2 = forward_data[lane][index];
                     forward_ready_2 = forward_ready[lane][index];
+                    forward_early_2 = forward_early[lane][index];
                 end
             end
         end
@@ -201,10 +198,12 @@ module IntegerLane
             (decoder_payload[0].common.rs1_valid &&
              !issuer_payload[0].read_reg_file_1 &&
              !(ENABLE_BYPASS && issuer_payload[0].use_bypass_1) &&
+             !(SLICE_BYPASS_ON && issuer_payload[0].slice_1) &&
              !forward_ready_1) ||
             (decoder_payload[0].common.rs2_valid &&
              !issuer_payload[0].read_reg_file_2 &&
              !(ENABLE_BYPASS && issuer_payload[0].use_bypass_2) &&
+             !(SLICE_BYPASS_ON && issuer_payload[0].slice_2) &&
              !forward_ready_2);
     end
 
@@ -250,7 +249,7 @@ module IntegerLane
     // Every select below is from registered payload. Late bypass data enters
     // last, through a single 2:1 whose select is also early.
     logic alu_operands;
-    logic override_1, override_2, take_bypass_1, take_bypass_2;
+    logic override_1, override_2, take_bypass_1, take_bypass_2, take_early_1, take_early_2;
     logic [31:0] early_source_1, early_source_2;
     always_comb begin
         alu_operands = IS_ALU && decoder_payload[0].common.capability == CAP_ALU;
@@ -272,8 +271,16 @@ module IntegerLane
             decoder_payload[0].common.rs1_valid && !override_1;
         take_bypass_2 = ENABLE_BYPASS && issuer_payload[0].use_bypass_2 &&
             decoder_payload[0].common.rs2_valid && !override_2;
-        temp_source_1 = take_bypass_1 ? bypass_data_1 : early_source_1;
-        temp_source_2 = take_bypass_2 ? bypass_data_2 : early_source_2;
+        // Early word forward: the load response enters last; its select is
+        // from flops (issue packet forward point, memory slot state).
+        take_early_1 = ENABLE_EARLY_WORD_FORWARD && forward_early_1 &&
+            decoder_payload[0].common.rs1_valid && !override_1 &&
+            !issuer_payload[0].read_reg_file_1 && !(ENABLE_BYPASS && issuer_payload[0].use_bypass_1);
+        take_early_2 = ENABLE_EARLY_WORD_FORWARD && forward_early_2 &&
+            decoder_payload[0].common.rs2_valid && !override_2 &&
+            !issuer_payload[0].read_reg_file_2 && !(ENABLE_BYPASS && issuer_payload[0].use_bypass_2);
+        temp_source_1 = take_early_1 ? early_data : take_bypass_1 ? bypass_data_1 : early_source_1;
+        temp_source_2 = take_early_2 ? early_data : take_bypass_2 ? bypass_data_2 : early_source_2;
     end
 
     // Operand Selection Stage
@@ -304,6 +311,27 @@ module IntegerLane
         end
     end
 
+    // Slice bypass, lower lane (lane 2) only: the ALU inputs take lane 1's
+    // same-cycle ALU result where Decode marked the operand. The selects are
+    // registered with the operands; only the ALU sees the slice (BRU/MUL/DIV
+    // never carry slice operands).
+    localparam bit SLICE_LOWER = SLICE_BYPASS_ON && LANE_ID == 2;
+    logic [31:0] alu_lhs, alu_rhs;
+    if (SLICE_LOWER) begin : gen_slice_select
+        logic slice_1_q, slice_2_q;
+        always_ff @(posedge clk) begin
+            if (!stall) begin
+                slice_1_q <= issuer_payload[0].slice_1 && decoder_payload[0].common.rs1_valid && !override_1;
+                slice_2_q <= issuer_payload[0].slice_2 && decoder_payload[0].common.rs2_valid && !override_2;
+            end
+        end
+        assign alu_lhs = slice_1_q ? slice_data_in : source_1;
+        assign alu_rhs = slice_2_q ? slice_data_in : source_2;
+    end else begin : gen_no_slice_select
+        assign alu_lhs = source_1;
+        assign alu_rhs = source_2;
+    end
+
     // First Execution Stage Combinational Logic
     // Fall-through is local to execution; frontend next_pc is unspecified.
     logic [31:0] next_pc;
@@ -314,16 +342,19 @@ module IntegerLane
         assign alu_result = result;
         // Bypassable subset only (parameterized); see Definitions::alu_bypassable.
         assign bypass_data_out = bypass_result;
+        // Slice bypass upper lane (lane 1): full ALU result to lane 2.
+        assign slice_data_out = SLICE_BYPASS_ON && LANE_ID == 1 ? result : 'x;
         ArithmaticUnit alu (
             .control(alu_control),
-            .lhs(source_1),
-            .rhs(source_2),
+            .lhs(alu_lhs),
+            .rhs(alu_rhs),
             .result(result),
             .bypass_result(bypass_result)
         );
     end else begin : no_alu
         assign alu_result = '0;
         assign bypass_data_out = 'x;
+        assign slice_data_out = 'x;
     end if (IS_BRU) begin : gen_bru
         assign next_pc = decoder_payload[1].common.pc +
             (decoder_payload[1].bru.is_compressed ? 32'd2 : 32'd4);
@@ -341,6 +372,7 @@ module IntegerLane
             .pc(decoder_payload[1].common.pc),
             .predicted_taken(decoder_payload[1].bru.predicted_taken),
             .return_rs1(32'(decoder_payload[1].bru.ras_rs1)),
+            .return_imm_zero(decoder_payload[1].bru.ras_imm_zero),
             .redirect(redirect),
             .target(target),
             .misaligned(misaligned),
@@ -453,16 +485,17 @@ module IntegerLane
     logic capture_mul, capture_div, final_completion;
     // Iterating results are captured in place: the owner waits in the final
     // slot (held by its own iteration stall), so capture needs no stall term,
-    // and the unit retires its valid after that edge.
-    // A non-iterating unit's result belongs to the instruction one stage
+    // and the unit retires its valid after that edge. The divider always
+    // iterates; the multiplier iterates only at EXECUTION_UNROLL = 1.
+    // A non-iterating multiplier's result belongs to the instruction one stage
     // before the result stage, so capturing it is a pipeline transfer and
     // must hold under stall. Otherwise a held stall would overwrite the older
     // instruction waiting in the result stage (seen at EXECUTION_UNROLL = 2:
     // a MUL in stage 2 overwrote the held stage-3 ALU result).
     assign capture_mul = mul_result_valid && (MUL_ITERATES || !stall);
-    assign capture_div = div_result_valid && (DIV_ITERATES || !stall);
+    assign capture_div = div_result_valid;
     assign final_completion = (capture_mul && MUL_RESULT_STAGE == LAST_EXECUTION_STAGE) ||
-        (capture_div && DIV_RESULT_STAGE == LAST_EXECUTION_STAGE);
+        capture_div;
 
     // Registered final-slot readiness. Low on the edge an iterating op enters
     // the final slot, high on the edge its result is captured there.
@@ -472,29 +505,29 @@ module IntegerLane
     // writeback.
     assign entering_iterative = decoder_payload[LAST_EXECUTION_STAGE-1].common.trap_type == NONE && (
         (IS_MUL && MUL_ITERATES && decoder_payload[LAST_EXECUTION_STAGE-1].common.capability == CAP_MUL) ||
-        (IS_DIV && DIV_ITERATES && decoder_payload[LAST_EXECUTION_STAGE-1].common.capability == CAP_DIV));
+        (IS_DIV && decoder_payload[LAST_EXECUTION_STAGE-1].common.capability == CAP_DIV));
     assign forward_ready_out = final_ready_q;
 
-    // Sole owner of all data stages, including the one-execution-stage case.
     always_ff @(posedge clk) begin
-        if (reset_active || trap_flush) begin
-            final_ready_q <= 1'b1;
-        end else begin
-            if (final_completion) final_ready_q <= 1'b1;
-            else if (!stall) final_ready_q <= !entering_iterative;
+        if (reset_active || trap_flush) final_ready_q <= 1'b1;
+        else if (final_completion) final_ready_q <= 1'b1;
+        else if (!stall) final_ready_q <= !entering_iterative;
+    end
 
-            for (int unsigned i = 2; i <= LAST_EXECUTION_STAGE; i++) begin
-                if (capture_div && i == DIV_RESULT_STAGE) begin
-                    data_payload[i] <= div_result;
-                end else if (capture_mul && i == MUL_RESULT_STAGE) begin
-                    data_payload[i] <= mul_result;
-                end else if (!stall) begin
-                    if (i == 2) begin
-                        data_payload[i] <= decoder_payload[1].common.capability == CAP_ALU ?
-                            alu_result : next_pc;
-                    end else begin
-                        data_payload[i] <= data_payload[i-1];
-                    end
+    // Sole owner of all data stages, including the one-execution-stage case.
+    // No reset or trap term: validity is owned by valid_payload.
+    always_ff @(posedge clk) begin
+        for (int unsigned i = 2; i <= LAST_EXECUTION_STAGE; i++) begin
+            if (capture_div && i == LAST_EXECUTION_STAGE) begin
+                data_payload[i] <= div_result;
+            end else if (capture_mul && i == MUL_RESULT_STAGE) begin
+                data_payload[i] <= mul_result;
+            end else if (!stall) begin
+                if (i == 2) begin
+                    data_payload[i] <= decoder_payload[1].common.capability == CAP_ALU ?
+                        alu_result : next_pc;
+                end else begin
+                    data_payload[i] <= data_payload[i-1];
                 end
             end
         end
@@ -514,6 +547,9 @@ module IntegerLane
     end
 
     // Standard Pipeline Progression
+    // trap_bit mirrors trap_type != NONE as one carried flop per stage, so the
+    // writeback trap/kill logic reads a flop instead of an enum compare.
+    logic trap_bit [LAST_EXECUTION_STAGE:1];
     always_ff @(posedge clk) begin
         if (!stall) begin
             // Stage 0 is owned by the decode latch.
@@ -521,8 +557,11 @@ module IntegerLane
                 decoder_payload[i] <= decoder_payload[i-1];
                 issuer_payload[i] <= issuer_payload[i-1];
             end
+            trap_bit[1] <= decoder_payload[0].common.trap_type != NONE;
+            for (int unsigned i = 2; i <= LAST_EXECUTION_STAGE; i++) trap_bit[i] <= trap_bit[i-1];
             if (bru_misaligned) begin
                 decoder_payload[2].common.trap_type <= MISALIGNED_INST;
+                trap_bit[2] <= 1'b1;
             end
         end
     end
@@ -540,7 +579,7 @@ module IntegerLane
     // can depend on it: younger consumers map rd to this slot, not the RF.
     assign result_ready = valid_payload[LAST_EXECUTION_STAGE] && final_ready_q && !result_trap &&
         decoder_payload[LAST_EXECUTION_STAGE].common.rd_valid == 1'b1;
-    assign result_trap = decoder_payload[LAST_EXECUTION_STAGE].common.trap_type != NONE && valid_payload[LAST_EXECUTION_STAGE];
+    assign result_trap = trap_bit[LAST_EXECUTION_STAGE] && valid_payload[LAST_EXECUTION_STAGE];
 
 
 

@@ -4,7 +4,7 @@ package Parameters;
 
     // How many instructions may issue per cycle (Max: 2)
     parameter unsigned ISSUE_WIDTH = 2;
-    // How many pipeline stages the backend unrolls to (Min: 1)
+    // How many pipeline stages the backend unrolls to (Min: 1, Max: 10)
     parameter unsigned EXECUTION_UNROLL = 3;
     // Enables ALU direct bypass to operand selection (add, sub, xor, or, and)
     parameter bit ENABLE_BYPASS = 1;
@@ -12,6 +12,8 @@ package Parameters;
     parameter bit ENABLE_SHIFT_BYPASS = 1;
     // Enables compare bypass to operand selection (needs ENABLE_BYPASS)
     parameter bit ENABLE_COMPARE_BYPASS = 0;
+    // Enables same-group ALU -> ALU bypass. Critical Path! (needs ENABLE_BYPASS)
+    parameter bit ENABLE_SLICE_BYPASS = 0;
 
     // ------------------------------------------------------------ ISA support
 
@@ -88,21 +90,27 @@ package Parameters;
     // Enables the store buffer: the last STORE_BUFFER_DEPTH aligned word stores
     // to RAM, newest first. A load whose word hits completes in the AGU stage
     // and skips the LSU; stores still go to memory (needs MEMORY_LANE_COUNT = 1)
-    parameter bit ENABLE_STORE_BUFFER = 1;
+    parameter bit ENABLE_STORE_BUFFER = 0;
     // Store buffer entry count (Min: 1)
-    parameter unsigned STORE_BUFFER_DEPTH = 5; // 10 works, 5 doesnt, 20 doesnt imrove it much. Try 6-12 range
+    parameter unsigned STORE_BUFFER_DEPTH = 0; // 10 works, 5 doesnt, 20 doesnt imrove it much. Try 6-12 range
     // Enables LSU direct send: an idle LSU sends a load straight from the AGU in
     // its execute cycle instead of from the queue a cycle later
     parameter bit ENABLE_LSU_DIRECT_SEND = 1; // Single memory lane only (off automatically on 2+)
+    // Enables the early word forward: a word load's raw bus response is
+    // forwarded to consumers the cycle it arrives (one cycle lower load-use
+    // latency). Byte/half loads still forward from the slot a cycle later.
+    // Puts BRAM/device read data -> crossbar mux -> consumer operand mux on
+    // one path. Critical Path!
+    parameter bit ENABLE_EARLY_WORD_FORWARD = 1;
 
     // ------------------------------------------------------------ Address map
-    // Devices (CLINT, UART) in [0, RAM_BASE), RAM in [RAM_BASE, MAX_MEMORY_ADDRESS].
+    // RAM in [0, MAX_MEMORY_ADDRESS]; devices where address[31] = 1 (CLINT at
+    // 0x8000_0000, UART at 0x8000_0100). Fetch PCs stay trimmed to the RAM.
 
-    // First RAM address
-    parameter logic [31:0] RAM_BASE = 32'h0000_0200;
     // PC fetched out of reset
-    parameter logic [31:0] RESET_VECTOR = 32'h0000_0200;
-    // Last valid memory address; anything above it faults in the AGU
+    parameter logic [31:0] RESET_VECTOR = 32'h0000_0000;
+    // Last valid RAM address (below 0x8000_0000); a lower-half access above it
+    // faults in the AGU
     parameter logic [31:0] MAX_MEMORY_ADDRESS = 32'h0000_FFFF;
 
 endpackage

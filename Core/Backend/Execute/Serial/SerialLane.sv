@@ -31,9 +31,7 @@ module SerialLane
     import DerivedParameters::*;
     import Enumerations::*;
     import Definitions::*;
-#(
-    parameter bit REGISTERED_INPUT = 1'b0
-)(
+(
     input logic clk,
     input logic reset,
 
@@ -82,8 +80,10 @@ module SerialLane
     input logic timer_pending, software_pending,
     input logic interrupt,
     input InterruptType_ interrupt_type,
-    // Highest-priority pending and enabled interrupt (NONE if none), from flops.
-    // Decode tags a valid instruction with it.
+    // Highest-priority pending and enabled interrupt (NONE if none), registered:
+    // one cycle behind mip/mie/mstatus.MIE. Decode tags a valid instruction
+    // with it; trap entry re-checks the live state, so a stale request costs
+    // at most a refetch.
     output TrapType_ interrupt_request,
 
     // Trap skid stage (one cycle after the writeback trap edge).
@@ -124,6 +124,7 @@ module SerialLane
     logic valid_payload [LAST_EXECUTION_STAGE:0];
     logic [31:0] operand [LAST_EXECUTION_STAGE:1];
     logic [RETIRE_WIDTH-1:0] older_pipe [LAST_EXECUTION_STAGE:1]; // issue_older, carried
+    logic trap_bit [LAST_EXECUTION_STAGE:1]; // result_trap condition, carried
 
     logic any_redirect, stage_2_flush;
     always_comb begin
@@ -135,22 +136,9 @@ module SerialLane
         end
     end
 
-    if (REGISTERED_INPUT) begin : frontend_capture
-        assign decoder_payload[0] = decoder_packet;
-        assign issuer_payload[0] = issuer_packet;
-        assign valid_payload[0] = accept && !any_redirect && !recovery_flush;
-    end else begin : local_capture
-        logic captured_valid;
-        assign valid_payload[0] = captured_valid && !any_redirect;
-        always_ff @(posedge clk) begin
-            if (reset_active) captured_valid <= 1'b0;
-            else if (!stall) captured_valid <= accept && !any_redirect;
-            if (!stall) begin
-                decoder_payload[0] <= decoder_packet;
-                issuer_payload[0] <= issuer_packet;
-            end
-        end
-    end
+    assign decoder_payload[0] = decoder_packet;
+    assign issuer_payload[0] = issuer_packet;
+    assign valid_payload[0] = accept && !any_redirect && !recovery_flush;
 
     // Sole owner of validity; same kill point as IntegerLane (entry to stage 2).
     always_ff @(posedge clk) begin
@@ -176,6 +164,11 @@ module SerialLane
                 decoder_payload[i] <= decoder_payload[i-1];
                 issuer_payload[i] <= issuer_payload[i-1];
             end
+            // One carried flop for the writeback trap: trap_type != NONE, MRET
+            // or FENCE/FENCE.I (no enum compares at writeback).
+            trap_bit[1] <= decoder_payload[0].common.trap_type != NONE ||
+                decoder_payload[0].system.operation inside {SYS_MRET, SYS_FENCE, SYS_FENCE_I};
+            for (int unsigned i = 2; i <= LAST_EXECUTION_STAGE; i++) trap_bit[i] <= trap_bit[i-1];
         end
     end
 
@@ -195,6 +188,11 @@ module SerialLane
     // levels. MEIP is set by an external pulse and cleared when taken.
     // mtvec: direct mode only (MODE, bits 1:0, reads zero).
     // mepc: bit 0 reads zero (IALIGN = 16 with C).
+    // SOFTWARE CONTRACT: mtvec and mepc are not range-checked. Software must
+    // only write RAM addresses (below MAX_MEMORY_ADDRESS) to them. An mtvec
+    // outside RAM makes every trap fault at its own handler fetch and loop
+    // forever; an mepc outside RAM faults on MRET. Out-of-range redirects
+    // from branches and jumps are handled (INST_ACCESS_FAULT, see Core/Top.sv).
     // mcause: stored as written (WLRL); trap entry writes the standard codes.
     // misa: read-only constant.
     // mscratch is writable. FS is fixed Off, so FP CSRs have no storage.
@@ -259,6 +257,26 @@ module SerialLane
     assign view_high_plus = view_high + 1'b1;
     assign instret_view = {view_low[VIEW_LOW] ? view_high_plus : view_high, view_low[VIEW_LOW-1:0]};
 
+    // minstret read (timing): a MINSTRET/MINSTRETH access holds the final slot
+    // for one stall cycle, and its CSR read comes from instret_view_q, the view
+    // registered on that cycle. Nothing retires on a stalled edge (retire_q
+    // drains into instret_counter, older_pipe holds), so the registered view
+    // equals the live one when the read is used. Keeps the view adder and
+    // carry select off the RF write-data path.
+    // view_wait_q is a flop (the iteration stall stays a bare flop): set as a
+    // counter access enters the final slot, cleared by any stalled cycle. A
+    // squashed entrant only costs a cycle.
+    logic [63:0] instret_view_q;
+    logic view_wait_q;
+    always_ff @(posedge clk) begin
+        instret_view_q <= instret_view;
+        if (reset_active || trap_flush) view_wait_q <= 1'b0;
+        else if (!stall) view_wait_q <= valid_payload[LAST_EXECUTION_STAGE-1] &&
+            (decoder_payload[LAST_EXECUTION_STAGE-1].csr.index == MINSTRET_R ||
+             decoder_payload[LAST_EXECUTION_STAGE-1].csr.index == MINSTRETH_R);
+        else view_wait_q <= 1'b0;
+    end
+
     logic [31:0] csr_read, csr_source, csr_write;
     always_comb begin
         unique case (last.csr.index)
@@ -284,10 +302,9 @@ module SerialLane
             TIME_R: csr_read = time_value[31:0];
             TIMEH_R: csr_read = time_value[63:32];
         endcase
-        // Timing: minstret is the late input (retire_older), so it is selected
-        // after every other CSR: one LUT level instead of the whole read mux.
-        if (last.csr.index == MINSTRET_R) csr_read = instret_view[31:0];
-        if (last.csr.index == MINSTRETH_R) csr_read = instret_view[63:32];
+        // Registered view (see view_wait_q): read after its one stall cycle.
+        if (last.csr.index == MINSTRET_R) csr_read = instret_view_q[31:0];
+        if (last.csr.index == MINSTRETH_R) csr_read = instret_view_q[63:32];
         csr_source = last.csr.use_immediate ? {27'd0, last.common.immediate[4:0]} : operand[LAST_EXECUTION_STAGE];
         csr_write = 'x;
         unique case (last.csr.operation)
@@ -312,12 +329,13 @@ module SerialLane
     // written and the instruction is refetched.
     logic [2:0] enabled;
     assign enabled = mstatus_mie ? mip_bits & mie_bits : 3'b000;
+    TrapType_ interrupt_live;
 
     logic entry_interrupt, entry_still_enabled, take_trap, take_mret;
     logic [2:0] entry_bit;
     always_comb begin
         entry_bit = '0;
-        unique case (interrupt_request)
+        unique case (interrupt_live)
             SOFTWARE_INTERRUPT: entry_bit = 3'b001;
             TIMER_INTERRUPT: entry_bit = 3'b010;
             EXTERNAL_INTERRUPT: entry_bit = 3'b100;
@@ -337,7 +355,7 @@ module SerialLane
     logic [31:0] entry_cause;
     always_comb begin
         entry_cause = '0;
-        unique case (entry_interrupt ? interrupt_request : trap_entry_type)
+        unique case (entry_interrupt ? interrupt_live : trap_entry_type)
             MISALIGNED_INST: entry_cause = 32'd0;
             INST_ACCESS_FAULT: entry_cause = 32'd1;
             ILLEGAL: entry_cause = 32'd2;
@@ -362,12 +380,23 @@ module SerialLane
         else trap_target = {mtvec_base, 2'b00};
     end
 
-    // Interrupt request to Decode, from flops. Standard priority: MEI, MSI, MTI.
+    // Live request, standard priority: MEI, MSI, MTI. Trap entry uses it for
+    // the entry bit and mcause.
     always_comb begin
-        interrupt_request = NONE;
-        if (enabled[1]) interrupt_request = TIMER_INTERRUPT;
-        if (enabled[0]) interrupt_request = SOFTWARE_INTERRUPT;
-        if (enabled[2]) interrupt_request = EXTERNAL_INTERRUPT;
+        interrupt_live = NONE;
+        if (enabled[1]) interrupt_live = TIMER_INTERRUPT;
+        if (enabled[0]) interrupt_live = SOFTWARE_INTERRUPT;
+        if (enabled[2]) interrupt_live = EXTERNAL_INTERRUPT;
+    end
+
+    // Registered copy to Decode: keeps the enable AND-reduce and the
+    // backend-to-frontend route off Decode's serve-consumption/Queue-head path.
+    // Safe one cycle stale: a request that is no longer enabled fails the
+    // entry re-check (entry_still_enabled) and the instruction is refetched;
+    // a newly enabled one is taken one cycle later.
+    always_ff @(posedge clk) begin
+        if (reset_active) interrupt_request <= NONE;
+        else interrupt_request <= interrupt_live;
     end
 
     wire external_set = interrupt && interrupt_type == INT_EXTERNAL;
@@ -378,16 +407,18 @@ module SerialLane
             mstatus_mpie <= 1'b0;
             mie_bits <= '0;
             external_pending <= 1'b0;
-            mtvec_base <= '0;
-            mepc_value <= '0;
-            mcause_value <= '0;
-            mscratch_value <= '0;
+            // mtvec/mepc/mcause/mscratch are unspecified at reset (priv spec).
         end else begin
             // A new external pulse wins over the clear on entry. MTIP/MSIP
             // are levels and are not touched by trap entry.
             external_pending <= (external_pending && !(take_trap && entry_bit[2])) || external_set;
             if (take_trap) begin
-                mepc_value <= trap_entry_pc[31:1];
+                // An instruction access fault's PC is a trimmed alias of an
+                // invalid address. mepc is WARL and may hold a different invalid
+                // address instead: bit 31 is set (the device half is never
+                // executable), so mepc never names a valid RAM PC for it.
+                mepc_value <= {trap_entry_pc[31] ||
+                    (!entry_interrupt && trap_entry_type == INST_ACCESS_FAULT), trap_entry_pc[30:1]};
                 mcause_value <= entry_cause;
                 mstatus_mpie <= mstatus_mie;
                 mstatus_mie <= 1'b0;
@@ -451,7 +482,7 @@ module SerialLane
         end
     end
 
-    assign iteration_stall_out = 1'b0;
+    assign iteration_stall_out = view_wait_q;
     assign result_pending = 1'b0;
     assign result_valid = valid_payload[LAST_EXECUTION_STAGE];
     assign result_destination = last.common.rd;
@@ -463,8 +494,7 @@ module SerialLane
     assign result_mret = valid_payload[LAST_EXECUTION_STAGE] && last.system.operation == SYS_MRET;
     assign result_fence_i = valid_payload[LAST_EXECUTION_STAGE] &&
         last.system.operation inside {SYS_FENCE, SYS_FENCE_I};
-    assign result_trap = (valid_payload[LAST_EXECUTION_STAGE] && last.common.trap_type != NONE) ||
-        result_mret || result_fence_i;
+    assign result_trap = valid_payload[LAST_EXECUTION_STAGE] && trap_bit[LAST_EXECUTION_STAGE];
     assign result_trap_type = last.common.trap_type;
     assign result_pc = last.common.pc;
 endmodule

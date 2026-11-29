@@ -2,9 +2,9 @@
 package DerivedParameters;
     localparam int unsigned MEMORY_ADDRESS_BITS =
         $clog2({1'b0, Parameters::MAX_MEMORY_ADDRESS} + 33'd1);
-    // The whole 32-bit space is memory: sequential and target PC wraps are
-    // legal and no address-range fault exists. Wrap/range hardware compiles out.
-    localparam bit FULL_ADDRESS_SPACE = Parameters::MAX_MEMORY_ADDRESS == 32'hFFFF_FFFF;
+    // The whole 32-bit space is never memory: the upper half holds devices.
+    // Kept as a constant 0 so the wrap/range hardware it guards stays in.
+    localparam bit FULL_ADDRESS_SPACE = 1'b0;
     localparam int unsigned FETCH_PC_WIDTH = MEMORY_ADDRESS_BITS > 0 ? MEMORY_ADDRESS_BITS : 1;
     typedef logic [FETCH_PC_WIDTH-1:0] fetch_pc_t;
 
@@ -17,6 +17,13 @@ package DerivedParameters;
         return caps;
     endfunction
     localparam integer_caps_t EFFECTIVE_INTEGER_CAPS = build_integer_caps();
+    // Slice bypass: only with dual issue and ALUs on integer lanes 1 and 2.
+    // Two same-group ALU ops then always allocate older -> lane 1 (upper),
+    // younger -> lane 2 (lower) (Issuer: lowest free lane, oldest first).
+    localparam bit SLICE_BYPASS_ON = Parameters::ENABLE_SLICE_BYPASS &&
+        Parameters::ISSUE_WIDTH == 2 && Parameters::INTEGER_LANE_COUNT >= 2 &&
+        EFFECTIVE_INTEGER_CAPS[0][0] &&
+        EFFECTIVE_INTEGER_CAPS[Parameters::INTEGER_LANE_COUNT >= 2 ? 1 : 0][0];
 
     typedef logic [2:0] memory_caps_t [(Parameters::MEMORY_LANE_COUNT > 0 ? Parameters::MEMORY_LANE_COUNT : 1)];
     function automatic memory_caps_t build_memory_caps();
@@ -115,10 +122,5 @@ package DerivedParameters;
     localparam int unsigned TOTAL_INTEGER_STAGES = Parameters::EXECUTION_UNROLL + 2;
     localparam int unsigned UNROLLED_W = $clog2(Parameters::EXECUTION_UNROLL+2) + 1; // extra room bit just in case
 
-    /* verilator lint_off UNUSEDPARAM */
-    // Placeholders until sthe execution topology supplies the forwarding points.
-    localparam logic INT_FORWARD_POINT_MATRIX [TOTAL_LANE_COUNT-1:0][Parameters::EXECUTION_UNROLL:0] = '{default: '0};
-    localparam logic READY_POINT_MATRIX [TOTAL_LANE_COUNT-1:0][Parameters::EXECUTION_UNROLL:0] = '{default: '0};
-    /* verilator lint_on UNUSEDPARAM */
     
 endpackage

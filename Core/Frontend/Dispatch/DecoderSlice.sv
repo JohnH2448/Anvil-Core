@@ -214,12 +214,16 @@ module DecoderSlice
     assign packet.bru.predicted_taken = predicted_taken;
     assign packet.bru.pht_index = pht_index;
     assign packet.bru.ras_snap = ras_snap;
-    // A predicted return is correct when rs1 + imm == target, i.e. rs1 == target - imm.
-    // Precomputing that here leaves the BRU a plain equality on its operand.
+    // A predicted return is correct only when its offset is zero and rs1 equals
+    // the RAS target. Returns (ret, c.jr ra) always have a zero offset; any
+    // other predicted JALR redirects. The zero check uses raw bits, not the
+    // decoded immediate: C.JR/C.JALR have no offset, a JALR's is [31:20].
     if (ENABLE_RAS) begin : ras_check
-        assign packet.bru.ras_rs1 = 32'(ras_target) - packet.common.immediate;
+        assign packet.bru.ras_rs1 = 32'(ras_target);
+        assign packet.bru.ras_imm_zero = is_compressed || instruction[31:20] == '0;
     end else begin : no_ras_check
         assign packet.bru.ras_rs1 = '0;
+        assign packet.bru.ras_imm_zero = 1'b1;
     end
 
     // mul.operation

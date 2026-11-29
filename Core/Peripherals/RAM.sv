@@ -1,38 +1,37 @@
-// Shared instruction/data RAM: byte addresses [RAM_BASE, MAX_MEMORY_ADDRESS].
+// Shared instruction/data RAM: byte addresses [0, MAX_MEMORY_ADDRESS].
 //
-// Word-interleaved into BANKS single-port banks (bank = word index mod
-// BANKS, BANKS = next power of two >= FETCH_WORDS+1). A fetch reads
-// FETCH_WORDS+1 consecutive words, which always land in distinct banks, so
-// one fetch and one data access can proceed together unless the data word's
-// bank is one the fetch needs. The Crossbar arbitrates that conflict (data
-// first).
+// Word-interleaved into BANKS dual-port banks (bank = word index mod BANKS,
+// BANKS = next power of two >= FETCH_WORDS+1). A fetch reads FETCH_WORDS+1
+// consecutive words, which always land in distinct banks. Every bank has two
+// ports: port A serves fetch and port B serves data (read/write), so fetch and
+// data never conflict and need no arbitration.
 //
-// Rows are indexed by the absolute word address (no RAM_BASE subtraction on the
-// address paths). Rows below RAM_BASE exist but are never written, so they read
-// zero; that costs RAM_BASE bytes of storage.
+// Read-during-write across ports: a fetch reading the row a store writes in the
+// same cycle may see either value. Code that modifies itself already needs
+// FENCE.I, so the order is never observed.
 //
-// Data port, split for timing:
-//   data_claim   early: a data request is present (address mux, fetch
-//                exclusion). Needs only the request valid and bank bits.
-//   data_enable  late: the request is an in-range, aligned RAM access
-//                (bank enable / write enable only).
-// A claimed but not enabled bank (device or faulting access) is simply idle;
-// the Crossbar already denied the conflicting fetch.
+// Rows are indexed by the word address truncated to the row width; the RAM
+// starts at address 0, so no base subtraction exists on the address paths.
 //
-// Both clients have one-cycle synchronous access. Each bank's read register
-// holds until that bank's next access.
+// data_enable: a data request in the lower half (address[31] = 0). Device
+// accesses must not enable it: their truncated index would alias real RAM.
+// Lower-half stores above MAX_MEMORY_ADDRESS never reach the bus (the AGU
+// faults them).
+//
+// Both clients have one-cycle synchronous access. Each port's read register
+// holds until that port's next access to the bank.
 // Fetch port: returns FETCH_WORDS words starting at the requested halfword.
 // Words above MAX_MEMORY_ADDRESS read as zero, which decodes as an illegal instruction.
 module RAM
     import Parameters::*;
     import DerivedParameters::*;
 #(
-    parameter HEX_FILE = "" // Optional $readmemh image, word 0 = RAM_BASE.
+    parameter HEX_FILE = "" // Optional $readmemh image, word 0 = address 0.
 )(
     input logic clk,
 
     // Data port
-    input logic data_claim, data_enable, data_write,
+    input logic data_enable, data_write,
     input logic [31:0] data_address, data_wdata,
     input logic [3:0] data_mask,
     output logic [31:0] data_rdata,
@@ -50,8 +49,8 @@ module RAM
     localparam int unsigned WINDOW = FETCH_WORDS + 1;
 
     initial begin
-        if (RAM_BASE[1:0] != 2'b00 || MAX_MEMORY_ADDRESS[1:0] != 2'b11 || MAX_MEMORY_ADDRESS < RAM_BASE)
-            $error("RAM: RAM_BASE must be word aligned and MAX_MEMORY_ADDRESS must end a word above it");
+        if (MAX_MEMORY_ADDRESS[1:0] != 2'b11 || MAX_MEMORY_ADDRESS[31])
+            $error("RAM: MAX_MEMORY_ADDRESS must end a word and lie below 0x8000_0000 (devices)");
     end
 
     logic [29:0] data_word, fetch_word;
@@ -62,31 +61,37 @@ module RAM
     assign data_bank = data_word[BANK_W-1:0];
     assign data_row = ROW_W'(data_word >> BANK_W);
 
-    logic [31:0] bank_output [BANKS];
+    logic [31:0] data_output [BANKS];
+    logic [31:0] fetch_output [BANKS];
     for (genvar b = 0; b < BANKS; b++) begin : bank
         logic [BANK_W-1:0] offset; // Which window word lands in this bank.
         logic [29:0] fetch_index;
-        logic claim_here, data_here, fetch_here;
-        logic [ROW_W-1:0] row;
+        logic data_here, fetch_here;
+        logic [ROW_W-1:0] fetch_row;
         (* ram_style = "block" *) logic [31:0] memory [ROWS];
         initial begin
             logic [31:0] image [ROWS*BANKS];
             for (int unsigned i = 0; i < ROWS*BANKS; i++) image[i] = '0;
-            if (HEX_FILE != "") $readmemh(HEX_FILE, image, RAM_BASE / 4, MAX_MEMORY_ADDRESS / 4);
+            if (HEX_FILE != "") $readmemh(HEX_FILE, image, 0, MAX_MEMORY_ADDRESS / 4);
             for (int unsigned r = 0; r < ROWS; r++) memory[r] = image[r*BANKS + b];
         end
         assign offset = BANK_W'(b) - fetch_word[BANK_W-1:0];
         assign fetch_index = fetch_word + 30'(offset);
-        assign claim_here = data_claim && data_bank == BANK_W'(b);
+        assign fetch_row = ROW_W'(fetch_index >> BANK_W);
         assign data_here = data_enable && data_bank == BANK_W'(b);
-        assign fetch_here = fetch_enable && !claim_here && offset < BANK_W'(WINDOW);
-        // The address select uses the early claim; only the enables are late.
-        assign row = claim_here ? data_row : ROW_W'(fetch_index >> BANK_W);
+        assign fetch_here = fetch_enable && offset < BANK_W'(WINDOW);
+        // Port A: fetch (read only).
         always_ff @(posedge clk) begin
-            if (data_here || fetch_here) bank_output[b] <= memory[row];
-            if (data_here && data_write)
-                for (int i = 0; i < 4; i++)
-                    if (data_mask[i]) memory[row][8*i +: 8] <= data_wdata[8*i +: 8];
+            if (fetch_here) fetch_output[b] <= memory[fetch_row];
+        end
+        // Port B: data (read/write, byte mask).
+        always_ff @(posedge clk) begin
+            if (data_here) begin
+                data_output[b] <= memory[data_row];
+                if (data_write)
+                    for (int i = 0; i < 4; i++)
+                        if (data_mask[i]) memory[data_row][8*i +: 8] <= data_wdata[8*i +: 8];
+            end
         end
     end
 
@@ -99,17 +104,17 @@ module RAM
         if (fetch_enable) begin
             fetch_bank_q <= fetch_word[BANK_W-1:0];
             fetch_halfword_q <= fetch_address[1];
-            // Only the upper bound matters: rows below RAM_BASE read zero.
+            // Only the upper bound matters (the RAM starts at 0).
             for (int k = 0; k < WINDOW; k++)
                 fetch_in_range_q[k] <= 32'(fetch_word) + 32'(k) < TOTAL_WORDS;
         end
     end
-    assign data_rdata = bank_output[data_bank_q];
+    assign data_rdata = data_output[data_bank_q];
 
     logic [WINDOW*32-1:0] window;
     always_comb begin
         for (int k = 0; k < WINDOW; k++)
-            window[k*32 +: 32] = fetch_in_range_q[k] ? bank_output[BANK_W'(fetch_bank_q + BANK_W'(k))] : '0;
+            window[k*32 +: 32] = fetch_in_range_q[k] ? fetch_output[BANK_W'(fetch_bank_q + BANK_W'(k))] : '0;
         fetch_data = fetch_halfword_q ? window[16 +: FETCH_WORDS*32] : window[0 +: FETCH_WORDS*32];
     end
 endmodule

@@ -60,14 +60,19 @@ module BTB
 
     logic [IDX_W-1:0] update_index;
     assign update_index = index_of(update_pc);
+    // Entry data (LUTRAM): no reset term on its write enable.
+    always_ff @(posedge clk) begin
+        if (write) begin
+            key[update_index] <= update_pc;
+            destination[update_index] <= update_target;
+            is_return[update_index] <= update_return;
+        end
+    end
     always_ff @(posedge clk) begin
         if (reset) begin
             valid <= '{default: 1'b0};
         end else if (write) begin
             valid[update_index] <= 1'b1;
-            key[update_index] <= update_pc;
-            destination[update_index] <= update_target;
-            is_return[update_index] <= update_return;
         end else if (invalidate && key[update_index] == update_pc) begin
             valid[update_index] <= 1'b0;
         end

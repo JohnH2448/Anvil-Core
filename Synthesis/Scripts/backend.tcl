@@ -50,8 +50,7 @@ set_input_delay -clock backend_clk -min 0.400 [get_ports external_stall]
 # Interrupt lines: asynchronous sources are synchronized outside the core.
 set_input_delay -clock backend_clk -max 1.000 [get_ports {interrupt interrupt_type[*]}]
 set_input_delay -clock backend_clk -min 0.400 [get_ports {interrupt interrupt_type[*]}]
-# interrupt_request is a few LUTs after serial-lane flops. Frontend assumes a 1.0 ns arrival;
-# this output budget is looser than that and is a placeholder until a backend run.
+# interrupt_request is a serial-lane flop (registered). Frontend assumes a 1.0 ns arrival.
 set_output_delay -clock backend_clk -max 1.000 [get_ports {interrupt_request[*]}]
 set_output_delay -clock backend_clk -min 0.000 [get_ports {interrupt_request[*]}]
 set_case_analysis 0 [get_ports external_stall]

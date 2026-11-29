@@ -19,6 +19,9 @@ module FetchTop
 
     // Redirect Inputs
     input logic [31:0] redirect_pc,
+    // redirect_pc lies outside the trimmed fetch PC range: every fetch until
+    // the next redirect is tagged INST_ACCESS_FAULT (sampled with redirect_fetch).
+    input logic redirect_fault,
     input logic redirect_fetch, // Registered recovery launch; pulses with redirect_taken.
     input logic redirect_taken, // Registered recovery pulse.
 
@@ -72,8 +75,6 @@ module FetchTop
     logic ras_stage_keep [FETCH_WORDS*2-1:0];
     logic [RAS_SNAP_W-1:0] ras_snapshot;
     fetch_pc_t ras_top; // RAS top for return-kind BTB steers
-    Definitions::BranchInput_ ras_commit_payload [FETCH_WORDS*2-1:0];
-    logic ras_commit_keep [FETCH_WORDS*2-1:0], ras_commit_taken [FETCH_WORDS*2-1:0];
     logic [PHT_INDEX_W-1:0] branch_pht_index [FETCH_WORDS*2-1:0];
     logic [31:0] req_address;
     logic req_valid;
@@ -83,12 +84,12 @@ module FetchTop
 
     Queue queue (
         .clk(clk),
-        .flush(1'b0), // Reserved queue interface; redirects perform the active flush.
         .reset(reset),
         .ras_top(ras_top),
 
         .redirect_fetch(redirect_fetch),
         .redirect_pc(redirect_pc),
+        .redirect_fault(redirect_fault),
         .redirect_taken(redirect_taken),
 
         .req_address(req_address),
@@ -123,7 +124,7 @@ module FetchTop
         .serve_ras_reg(serve_ras_reg),
         .serve_snap_reg(serve_snap_reg),
         .ras_snapshot,
-        .ras_commit, .ras_commit_payload, .ras_commit_keep, .ras_commit_taken,
+        .ras_commit,
         .early_lookup_pc, .early_lookup_capture, .early_partial_capture, .early_use_partial,
         .ras_stage_transfer, .ras_prediction_valid, .ras_stage_keep,
 
@@ -183,9 +184,6 @@ module FetchTop
             .top_valid(top_valid),
             .top(top),
             .commit(ras_commit),
-            .commit_payload(ras_commit_payload),
-            .commit_keep(ras_commit_keep),
-            .commit_taken(ras_commit_taken),
             .stage_transfer(ras_stage_transfer),
             .stage_keep(ras_stage_keep),
             .prediction_valid(ras_prediction_valid),

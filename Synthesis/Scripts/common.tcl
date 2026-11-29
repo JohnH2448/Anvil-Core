@@ -11,6 +11,25 @@ set anvil_synthesis [file dirname $anvil_scripts]
 set anvil_root [file dirname $anvil_synthesis]
 set anvil_default_part xc7a100tcsg324-3
 
+# Use every core Vivado allows (runtime only; effort/directives unchanged).
+# Cores from NUMBER_OF_PROCESSORS (Windows) or nproc (Linux), capped at 32;
+# versions with a lower cap reject the value, so fall back to 8.
+proc anvil_max_threads {} {
+    global env
+    set cores 8
+    if {[info exists env(NUMBER_OF_PROCESSORS)]} {
+        set cores $env(NUMBER_OF_PROCESSORS)
+    } elseif {![catch {exec nproc} n]} {
+        set cores [string trim $n]
+    }
+    if {$cores > 32} { set cores 32 }
+    if {[catch {set_param general.maxThreads $cores}]} {
+        set_param general.maxThreads 8
+    }
+    puts "Vivado threads: [get_param general.maxThreads]"
+}
+anvil_max_threads
+
 proc anvil_build_dir {flow} {
     global anvil_synthesis
     return [file join $anvil_synthesis Build $flow]
@@ -142,8 +161,8 @@ proc anvil_bus_constraints {clock} {
 # Shared-RAM fetch port (CoreTop/FrontendTop since instruction memory moved
 # into the system RAM). Assumptions, unmeasured: fetch_data comes from the
 # RAM bank DO pins through the window rotate/halfword mux; fetch_valid is a
-# Crossbar flop; fetch_address feeds the Crossbar bank-conflict check and
-# the RAM's per-bank address mux before the BRAM address pins.
+# Crossbar flop; fetch_address feeds the RAM's per-bank fetch row (dual-port
+# banks, port A) before the BRAM address pins.
 proc anvil_fetch_constraints {clock} {
     set reference [anvil_reference_pin]
     set_input_delay -clock $clock -reference_pin $reference -max 2.000 [get_ports {fetch_data[*]}]

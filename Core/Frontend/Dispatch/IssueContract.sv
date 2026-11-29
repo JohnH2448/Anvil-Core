@@ -5,12 +5,10 @@ module IssueContract
     import Definitions::*;
 (
     // Input Metadata
-    input LaneType_ lane_types [ISSUE_WIDTH-1:0],
     input logic packets_valid [ISSUE_WIDTH-1:0],
     input logic group_raw [ISSUE_WIDTH-1:0],
     input logic group_resource_bad [ISSUE_WIDTH-1:0],
     input logic operands_ready [ISSUE_WIDTH-1:0],
-    input logic serial_active,
 
     // Valid to Issue
     output logic issue_good [ISSUE_WIDTH-1:0]
@@ -23,7 +21,6 @@ module IssueContract
     logic bad_raw [ISSUE_WIDTH-1:0];
     logic bad_valid [ISSUE_WIDTH-1:0];
     logic bad_execution_unit [ISSUE_WIDTH-1:0];
-    logic bad_serial [ISSUE_WIDTH-1:0];
 
     // Decode latches same-group hazards alongside the selected FIFO packets.
     assign bad_raw = group_raw;
@@ -41,22 +38,13 @@ module IssueContract
     // Static resource feasibility is registered with the Decode group.
     assign bad_execution_unit = group_resource_bad;
 
-    // Only live serial occupancy remains in this stage; pair conflicts were
-    // covered by the distinct-lane check.
-    always_comb begin
-        for (int unsigned i = 0; i < ISSUE_WIDTH; i++) begin
-            bad_serial[i] = serial_active && (lane_types[i] == SERIAL);
-        end
-    end
-
     // Final Acceptance Mask Build
     always_comb begin
         for (int unsigned i = 0; i < ISSUE_WIDTH; i++) begin
             issue_good_internal[i] = !(!operands_ready[i] || bad_raw[i] ||
-                bad_valid[i] || bad_execution_unit[i] ||
-                bad_serial[i]);
+                bad_valid[i] || bad_execution_unit[i]);
         end
-    end 
+    end
 
     always_comb begin
         logic prefix_good;
@@ -70,5 +58,5 @@ module IssueContract
 
 endmodule
 
-// Live serial occupancy remains dynamic. All other eligibility inputs are
-// registered with the packet; acceptance remains an oldest-first prefix.
+// All eligibility inputs are registered with the packet; acceptance is an
+// oldest-first prefix.

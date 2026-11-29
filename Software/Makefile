@@ -7,11 +7,11 @@
 # The ISA and the memory map are read from Core/Package/Parameters.sv, so the
 # build follows the hardware configuration:
 #   -march      rv32i + m (SUPPORT_MUL && SUPPORT_DIV) + c, plus zicsr/zifencei
-#   RAM_BASE / MAX_MEMORY_ADDRESS
+#   RAM_BASE (always 0) / MAX_MEMORY_ADDRESS
 #       passed to the linker as the symbols __ram_base / __ram_end
 #       and to C as the macros RAM_BASE / RAM_END
 #
-# The image is written to Core/Frontend/Fetch/program.hex (word 0 = RAM_BASE),
+# The image is written to Core/Frontend/Fetch/program.hex (word 0 = address 0),
 # which SystemTop and the debugger load at start-up.
 
 ROOT       := ..
@@ -32,7 +32,7 @@ param       = $(shell sed -n "s/.*parameter[^=]*\b$(1)[[:space:]]*=[[:space:]]*\
                 | head -n1 | sed -e "s/^[0-9]*'[hH]/0x/" -e "s/_//g")
 SUPPORT_MUL := $(call param,SUPPORT_MUL)
 SUPPORT_DIV := $(call param,SUPPORT_DIV)
-RAM_BASE    := $(call param,RAM_BASE)
+RAM_BASE    := 0x0
 RAM_LIMIT   := $(call param,MAX_MEMORY_ADDRESS)
 RAM_END     := $(shell printf '0x%x' $$(( $(RAM_LIMIT) + 1 )))
 
@@ -48,8 +48,9 @@ SOURCES := crt0.S main.c syscalls.c
 BUILD   := build
 OBJECTS := $(addprefix $(BUILD)/,$(addsuffix .o,$(basename $(SOURCES))))
 
-# --param=min-pagesize=0: the devices live at 0x000-0x10F. GCC 12+ otherwise
-# treats any pointer below 4 KiB as a null dereference (-Warray-bounds).
+# --param=min-pagesize=0: RAM starts at 0, so real objects live below 4 KiB.
+# GCC 12+ otherwise treats any pointer below 4 KiB as a null dereference
+# (-Warray-bounds).
 CFLAGS  := -march=$(MARCH) -mabi=$(MABI) -O2 -g -Wall -Wextra \
            -ffunction-sections -fdata-sections --param=min-pagesize=0 \
            -I. -DRAM_BASE=$(RAM_BASE) -DRAM_END=$(RAM_END) $(EXTRA_CFLAGS)
