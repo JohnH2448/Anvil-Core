@@ -19,6 +19,8 @@ module Queue
     input fetch_pc_t ras_top,
     input logic redirect_fetch, // Registered recovery launch; pulses with redirect_taken.
     input logic redirect_taken, // Registered recovery pulse.
+    // FENCE/FENCE.I retire (with its redirect): clears the BTB.
+    input logic redirect_fence,
 
     // Memory Request
     output logic [31:0] req_address,
@@ -144,6 +146,10 @@ module Queue
     // Fetch Address and Response Tracking
     fetch_pc_t prefetch_pc;
     fetch_pc_t prefetch_pc_next;
+    // prefetch_pc + one window, registered with prefetch_pc (timing: the
+    // sequential candidate of prefetch_pc_next is a flop, not an adder ahead
+    // of the BTB lookup).
+    fetch_pc_t prefetch_seq;
     fetch_pc_t response_pc_reg;
 
     // Registered Fetch Staging and Predecode
@@ -270,8 +276,13 @@ module Queue
     fetch_pc_t stage_taken_pc; // its target (first taken kept slot)
 
     // BTB steering state, carried with the window from fetch to prediction.
-    logic btb_hit, btb_steer, btb_return;
+    localparam int unsigned SLOT_W = $clog2(FETCH_SLOTS);
+    logic btb_hit, btb_steer, btb_return, btb_partial;
     fetch_pc_t btb_target, steer_target;
+    logic [SLOT_W-1:0] btb_slot;
+    logic staging_btb_return, staging_btb_partial, prediction_partial;
+    logic [SLOT_W-1:0] staging_btb_slot;
+    logic stage_slot_match; // first taken slot == the steering entry's slot
     // A return-kind hit steers to the RAS top. The prediction stage verifies
     // it against the real RAS prediction like any other steer.
     assign steer_target = (ENABLE_RAS && btb_return) ? ras_top : btb_target;
@@ -405,33 +416,35 @@ module Queue
 
     // Commit-time fetch correction. Without the BTB, every taken prediction
     // refetches its target. With the BTB, the window already steered fetch;
-    // correct only when the next address it chose (target on a hit, else
-    // sequential) differs from the real one. Comparing next addresses is
-    // exact for the fetch stream whatever slot or instruction boundary the
-    // entry was learned with.
+    // correct when the steer disagrees with the real prediction, decided
+    // without address compares (timing):
+    //   direction  BTB hit != any taken prediction (refetch the taken target
+    //              or the sequential window; an equal address only costs a
+    //              harmless refetch)
+    //   both taken the first taken slot must be the entry's slot (with the
+    //              same leading-partial state). The key is the full window
+    //              address, so the same slot is the same instruction and a
+    //              direct target matches. A return-kind entry also needs the
+    //              RAS top it steered to (staging_btb_target) to equal the
+    //              current top, which the return predicts (both flops).
+    // Code changed in place is covered by the BTB clear on FENCE/FENCE.I.
     // Timing: the decision is made in the staging cycle (from the staging
     // window's predictions) and registered with the window as prediction_fix /
     // prediction_fix_pc, so the commit-time prefetch select reads flops only.
     logic stage_fix, prediction_fix;
     fetch_pc_t stage_fix_pc, prediction_fix_pc;
-    // The equalities are formed from targets that do not depend on the
-    // direction predictor (instruction decode or the RAS top flop), in parallel
-    // with the PHT read; the late taken bits only select among them.
-    fetch_pc_t stage_sequential, stage_steered;
-    logic stage_steered_sequential;      // steered == sequential
-    logic stage_steered_slot [FETCH_SLOTS]; // steered == slot target
-    logic stage_taken_match;             // steered == first taken target
+    fetch_pc_t stage_sequential;
+    logic stage_return_moved;
     always_comb begin
         stage_sequential = fetch_pc_t'(32'(fetch_staging_pc) + FETCH_WORDS * 4);
-        stage_steered = staging_btb_hit ? staging_btb_target : stage_sequential;
-        stage_steered_sequential = !staging_btb_hit || staging_btb_target == stage_sequential;
-        for (int unsigned i = 0; i < FETCH_SLOTS; i++)
-            stage_steered_slot[i] = stage_steered == branch_output[i].bp_redirect_pc;
+        stage_return_moved = ENABLE_RAS && staging_btb_return && staging_btb_target != ras_top;
     end
     always_comb begin
         stage_fix_pc = stage_any_taken ? stage_taken_pc : stage_sequential;
         if (ENABLE_BTB)
-            stage_fix = stage_any_taken ? !stage_taken_match : !stage_steered_sequential;
+            stage_fix = staging_btb_hit != stage_any_taken ||
+                (staging_btb_hit && stage_any_taken &&
+                 (!stage_slot_match || staging_btb_partial != tail_partial || stage_return_moved));
         else
             stage_fix = stage_any_taken;
     end
@@ -441,10 +454,15 @@ module Queue
     // written at commit from the prediction register once the target is known.
     if (ENABLE_BTB) begin : btb_table
         logic taken_jalr, write, invalidate;
+        logic [SLOT_W-1:0] taken_slot;
         always_comb begin
             taken_jalr = 1'b0;
+            taken_slot = '0;
             for (int unsigned i = 0; i < FETCH_SLOTS; i++)
-                if (packet_lane_taken[i]) taken_jalr = is_jalr(prediction_payload[i].bp_instruction[15:0]);
+                if (packet_lane_taken[i]) begin
+                    taken_jalr = is_jalr(prediction_payload[i].bp_instruction[15:0]);
+                    taken_slot = SLOT_W'(i);
+                end
             // The only JALR predicted taken is a RAS return, so a taken JALR
             // writes a return-kind entry (no target: fetch steers to the RAS
             // top). Indirect JALRs are never taken here and never write.
@@ -457,12 +475,15 @@ module Queue
         // in the same cycle is seen one lookup later (costs only a prediction).
         logic lookup_hit;
         fetch_pc_t lookup_target;
-        logic lookup_return;
+        logic lookup_return, lookup_partial;
+        logic [SLOT_W-1:0] lookup_slot;
         always_ff @(posedge clk) begin
             if (reset || reset_reg) btb_hit <= 1'b0;
             else btb_hit <= lookup_hit;
             btb_target <= lookup_target;
             btb_return <= lookup_return;
+            btb_slot <= lookup_slot;
+            btb_partial <= lookup_partial;
         end
         BTB btb (
             .clk(clk),
@@ -471,16 +492,23 @@ module Queue
             .hit(lookup_hit),
             .target(lookup_target),
             .hit_return(lookup_return),
+            .slot(lookup_slot),
+            .partial(lookup_partial),
             .write(write),
             .invalidate(invalidate),
             .update_pc(prediction_pc),
             .update_target(fetch_pc_t'(packet_redirect_pc)),
-            .update_return(taken_jalr)
+            .update_return(taken_jalr),
+            .update_slot(taken_slot),
+            .update_partial(prediction_partial),
+            .clear(redirect_fence)
         );
     end else begin : no_btb_table
         assign btb_hit = 1'b0;
         assign btb_target = '0;
         assign btb_return = 1'b0;
+        assign btb_slot = '0;
+        assign btb_partial = 1'b0;
     end
 
     // Popcounts Valid Instructions to Check Into FIFO
@@ -489,7 +517,7 @@ module Queue
         earlier_taken = 1'b0;
         stage_any_taken = 1'b0;
         stage_taken_pc = 'x;
-        stage_taken_match = 1'bx;
+        stage_slot_match = 1'b0;
         stage_push_count = '0;
         stage_valid_count = '0;
         for (int unsigned i = 0; i < FETCH_SLOTS; i++) begin
@@ -501,7 +529,7 @@ module Queue
                 branch_output[i].bp_valid && branch_output[i].bp_taken)
                 begin
                     stage_taken_pc = branch_output[i].bp_redirect_pc;
-                    stage_taken_match = stage_steered_slot[i];
+                    stage_slot_match = staging_btb_slot == SLOT_W'(i);
                 end
             earlier_taken |= packet_valid[i] && packet_branch[i] &&
                 branch_output[i].bp_valid && branch_output[i].bp_taken;
@@ -553,7 +581,7 @@ module Queue
         end else if (advance) begin
             // BTB: the arriving window (prefetch_pc) ends in a taken branch.
             prefetch_pc_next = btb_hit ? steer_target :
-                fetch_pc_t'(32'(prefetch_pc) + FETCH_WORDS * 4);
+                prefetch_seq;
         end
     end
     // The BTB steered this cycle's request (captured with the window's data).
@@ -572,6 +600,7 @@ module Queue
         if (reset || reset_reg) begin
             real_pc <= RESET_VECTOR;
             prefetch_pc <= fetch_pc_t'(RESET_VECTOR);
+            prefetch_seq <= fetch_pc_t'(RESET_VECTOR + FETCH_WORDS * 4);
             response_pc_reg <= fetch_pc_t'(RESET_VECTOR);
             fetch_staging_pc <= fetch_pc_t'(RESET_VECTOR);
             staging_occupied <= 1'b0; // fetch_staging_reg/branch/c are payload
@@ -580,6 +609,7 @@ module Queue
             // Tracks Memory Response Address and Consumed Instruction PC
             response_pc_reg <= req_address;
             prefetch_pc <= prefetch_pc_next;
+            prefetch_seq <= fetch_pc_t'(32'(prefetch_pc_next) + FETCH_WORDS * 4);
             if (redirect_fetch) real_pc <= redirect_pc;
             else if (!stall) real_pc <= real_pc + consumed_pc_step;
             // Redirects Discard Younger Staging Data
@@ -597,6 +627,9 @@ module Queue
                 fetch_staging_pc <= response_pc_reg;
                 staging_btb_hit <= btb_steer;
                 staging_btb_target <= steer_target;
+                staging_btb_return <= btb_return;
+                staging_btb_slot <= btb_slot;
+                staging_btb_partial <= btb_partial;
                 staging_occupied <= 1'b1;
             end else if (stage_transfer) begin
                 // Clears Staging Valid When Transferred Without Replacement
@@ -645,6 +678,9 @@ module Queue
                 prediction_fix <= stage_fix;
                 prediction_fix_pc <= stage_fix_pc;
                 prediction_btb_target <= staging_btb_target;
+                // This window's leading-partial state (tail_partial updates on
+                // this edge), stored with its BTB entry at commit.
+                prediction_partial <= tail_partial;
                 packet_push_count <= stage_push_count;
                 for (int unsigned i = 0; i < FETCH_SLOTS; i++) begin
                     prediction_rs1[i] <= packet_rs1[i];

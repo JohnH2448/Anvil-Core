@@ -301,13 +301,29 @@ module IntegerLane
             ALU_AND: alu_control_next = '{logic_op: LOGIC_AND, default: 1'b0};
         endcase
         alu_control_next.subtract = decoder_payload[0].alu.operation == ALU_SUB;
-        alu_control_next.arithmetic_shift = decoder_payload[0].alu.operation == ALU_SRA;
+        // Register-amount SRA only (its fill is decoded from rhs in the ALU's
+        // full result); SRAI uses fill_mask below.
+        alu_control_next.arithmetic_shift = decoder_payload[0].alu.operation == ALU_SRA && !override_2;
     end
+    // SRA-immediate sign-fill mask for the bypass shifter (the vacated top
+    // shamt bits), from the decode packet's immediate: registered with the
+    // operands, so the bypass right shift is (lhs >> shamt) | (mask & lhs[31])
+    // with no SRA control or mask decode in the cycle. Zero for every other op
+    // (register SRA does not bypass; see Definitions::alu_bypassable).
+    // Bypass-shifter amount: the immediate's low bits, loaded unconditionally
+    // (only immediate shifts bypass; for anything else the bypass shifter's
+    // output is unused). A dedicated low-fanout flop, off the operand mux.
+    logic [4:0] bypass_shamt;
+    logic [31:0] fill_mask_next, fill_mask;
+    assign fill_mask_next = (decoder_payload[0].alu.operation == ALU_SRA && override_2) ?
+        ~(32'hFFFF_FFFF >> decoder_payload[0].common.immediate[4:0]) : '0;
     always_ff @(posedge clk) begin
         if (!stall) begin
             source_1 <= temp_source_1;
             source_2 <= temp_source_2;
             alu_control <= alu_control_next;
+            fill_mask <= fill_mask_next;
+            bypass_shamt <= decoder_payload[0].common.immediate[4:0];
         end
     end
 
@@ -346,6 +362,8 @@ module IntegerLane
         assign slice_data_out = SLICE_BYPASS_ON && LANE_ID == 1 ? result : 'x;
         ArithmaticUnit alu (
             .control(alu_control),
+            .bypass_fill_mask(fill_mask),
+            .bypass_shamt(bypass_shamt),
             .lhs(alu_lhs),
             .rhs(alu_rhs),
             .result(result),
@@ -356,8 +374,18 @@ module IntegerLane
         assign bypass_data_out = 'x;
         assign slice_data_out = 'x;
     end if (IS_BRU) begin : gen_bru
-        assign next_pc = decoder_payload[1].common.pc +
-            (decoder_payload[1].bru.is_compressed ? 32'd2 : 32'd4);
+        // Fall-through and direct (pc-relative) target from packet fields only,
+        // registered in the operand stage with the operands: no adder on the
+        // execute-stage link/redirect paths. Only JALR adds in execute.
+        logic [31:0] next_pc_q, direct_target_q;
+        always_ff @(posedge clk) begin
+            if (!stall) begin
+                next_pc_q <= decoder_payload[0].common.pc +
+                    (decoder_payload[0].bru.is_compressed ? 32'd2 : 32'd4);
+                direct_target_q <= decoder_payload[0].common.pc + decoder_payload[0].common.immediate;
+            end
+        end
+        assign next_pc = next_pc_q;
         logic redirect;
         logic condition;
         logic [31:0] target;
@@ -369,7 +397,7 @@ module IntegerLane
             .source_1(source_1),
             .source_2(source_2),
             .immediate(decoder_payload[1].common.immediate),
-            .pc(decoder_payload[1].common.pc),
+            .direct_target(direct_target_q),
             .predicted_taken(decoder_payload[1].bru.predicted_taken),
             .return_rs1(32'(decoder_payload[1].bru.ras_rs1)),
             .return_imm_zero(decoder_payload[1].bru.ras_imm_zero),

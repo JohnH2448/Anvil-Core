@@ -17,6 +17,7 @@ module BackendTop
     // redirect_taken: full frontend flush (including the whole producer table)
     // to redirect_pc = mtvec, mepc (MRET) or the refetch PC.
     output logic redirect_trap,
+    output logic redirect_fence, // the trap redirect is a FENCE/FENCE.I retire (BTB clear)
     // CLINT mtime for the time/timeh CSRs.
     input logic [63:0] time_value,
     // CLINT levels for mip.MTIP/mip.MSIP; an INT_EXTERNAL pulse sets mip.MEIP.
@@ -49,6 +50,9 @@ module BackendTop
     // request_data/request_mask are lane-shifted within the aligned word.
     output logic request_valid, request_write,
     output logic request_direct, // direct send: crossbar blocks devices
+    // Store-side request view (queue head only): RAM write enables.
+    output logic request_store,
+    output logic [31:0] request_write_address,
     output logic [31:0] request_address, request_data,
     output logic [3:0] request_mask,
     output logic [1:0] request_size, // MemorySize_
@@ -402,6 +406,7 @@ module BackendTop
     always_comb begin
         entry_mret = skid_take[SERIAL_WRITER] && skid_mret;
         entry_fence_i = skid_take[SERIAL_WRITER] && skid_fence_i;
+        redirect_fence = entry_fence_i;
         entry_type = Enumerations::TrapType_'('0);
         entry_pc = '0;
         foreach (skid_take[i]) begin
@@ -456,13 +461,16 @@ module BackendTop
     if (MEMORY_LANE_COUNT > 0) begin : memory_bus
         LoadStoreUnit lsu (
             .clk, .reset, .advance(!stall), .trap, .cancel_checkin, .pending, .candidate, .early_load, .present, .fault, .age, .address, .data, .mask, .size, .store,
-            .returned, .return_data, .request_valid, .request_direct, .request_ready, .request_address, .request_data,
+            .returned, .return_data, .request_valid, .request_direct, .request_store, .request_write_address,
+            .request_ready, .request_address, .request_data,
             .request_mask, .request_size, .request_write, .response_valid, .response_data, .response_ready,
             .full(lsu_full), .busy(lsu_busy)
         );
     end else begin : no_memory_bus
         assign request_valid = 0;
         assign request_direct = 0;
+        assign request_store = 0;
+        assign request_write_address = '0;
         assign response_ready = 0;
         assign lsu_full = 0;
         assign lsu_busy = 0;

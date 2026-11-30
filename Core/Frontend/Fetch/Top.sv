@@ -24,6 +24,7 @@ module FetchTop
     input logic redirect_fault,
     input logic redirect_fetch, // Registered recovery launch; pulses with redirect_taken.
     input logic redirect_taken, // Registered recovery pulse.
+    input logic redirect_fence, // FENCE/FENCE.I retire: clears the BTB.
 
     // Output to Decode Stage
     output logic [31:0] serve_data_reg [ISSUE_WIDTH-1:0],
@@ -91,6 +92,7 @@ module FetchTop
         .redirect_pc(redirect_pc),
         .redirect_fault(redirect_fault),
         .redirect_taken(redirect_taken),
+        .redirect_fence(redirect_fence),
 
         .req_address(req_address),
         .req_valid(req_valid),

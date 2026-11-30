@@ -65,15 +65,17 @@ all: $(HEX_OUT)
 $(BUILD):
 	mkdir -p $@
 
-$(BUILD)/%.o: %.c platform.h | $(BUILD)
+# $(PARAMETERS) is a prerequisite: -march and the RAM bounds come from it, so
+# a parameter edit must rebuild everything.
+$(BUILD)/%.o: %.c platform.h $(PARAMETERS) | $(BUILD)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c $< -o $@
 
-$(BUILD)/%.o: %.S platform.h | $(BUILD)
+$(BUILD)/%.o: %.S platform.h $(PARAMETERS) | $(BUILD)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c $< -o $@
 
-$(BUILD)/$(TARGET).elf: $(OBJECTS) linker.ld
+$(BUILD)/$(TARGET).elf: $(OBJECTS) linker.ld $(PARAMETERS)
 	$(CC) $(LDFLAGS) $(OBJECTS) $(LDLIBS) -o $@
 	$(SIZE) $@
 

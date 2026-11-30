@@ -14,8 +14,19 @@ set anvil_default_part xc7a100tcsg324-3
 # Use every core Vivado allows (runtime only; effort/directives unchanged).
 # Cores from NUMBER_OF_PROCESSORS (Windows) or nproc (Linux), capped at 32;
 # versions with a lower cap reject the value, so fall back to 8.
+# -quiet anywhere in -tclargs limits Vivado to 2 threads (quiet fans); it is
+# removed from argv here, so every script's positional arguments are unchanged:
+#   vivado -mode batch -nolog -nojournal -source Synthesis/Scripts/cpu.tcl -tclargs -quiet
+set anvil_quiet [expr {[lsearch -exact $argv -quiet] >= 0}]
+set argv [lsearch -all -inline -not -exact $argv -quiet]
+set argc [llength $argv]
 proc anvil_max_threads {} {
-    global env
+    global env anvil_quiet
+    if {$anvil_quiet} {
+        set_param general.maxThreads 2
+        puts "Vivado threads: [get_param general.maxThreads] (-quiet)"
+        return
+    }
     set cores 8
     if {[info exists env(NUMBER_OF_PROCESSORS)]} {
         set cores $env(NUMBER_OF_PROCESSORS)
@@ -149,7 +160,7 @@ proc anvil_bus_constraints {clock} {
     set_input_delay -clock $clock -reference_pin $reference -max 0.400 $bus_flags
     set_input_delay -clock $clock -reference_pin $reference -min 0.300 $bus_flags
     # Requests are captured on RAM address/data/WE pins (setup ~0.45 ns plus routing).
-    set request_payload [get_ports {request_address[*] request_data[*] request_mask[*] request_size[*] request_write}]
+    set request_payload [get_ports {request_address[*] request_data[*] request_mask[*] request_size[*] request_write request_store request_write_address[*]}]
     set_output_delay -clock $clock -max 1.000 $request_payload
     set_output_delay -clock $clock -min 0.000 $request_payload
     # Valid and response_ready also pass through one LUT level of peer handshake logic.

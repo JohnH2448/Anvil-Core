@@ -7,7 +7,8 @@ module BranchUnit
     input logic [31:0] source_1,
     input logic [31:0] source_2,
     input logic [31:0] immediate,
-    input logic [31:0] pc,
+    // pc + immediate, registered by the lane (JAL and conditional branches).
+    input logic [31:0] direct_target,
     input logic predicted_taken,
     input logic [31:0] return_rs1, // CHECK_RETURN: rs1 that makes the predicted target correct
     input logic return_imm_zero, // CHECK_RETURN: the JALR offset is zero
@@ -21,9 +22,9 @@ module BranchUnit
 
     logic actual_taken;
     logic [31:0] taken_target;
-    logic [31:0] target_base, target_sum;
-    assign target_base = operation == BR_JALR ? source_1 : pc;
-    assign target_sum = target_base + immediate;
+    logic [31:0] target_sum;
+    // Only JALR needs an execute-stage add (its base is an operand).
+    assign target_sum = operation == BR_JALR ? source_1 + immediate : direct_target;
 
     always_comb begin
         taken_target = target_sum;

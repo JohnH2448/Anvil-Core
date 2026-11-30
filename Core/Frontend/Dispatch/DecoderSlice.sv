@@ -23,7 +23,6 @@ module DecoderSlice
     input logic rs2_used_in,
     input logic rd_written_in,
     input fetch_pc_t pc,
-    input logic is_branch,
     input logic is_compressed,
     input logic predicted_taken,
     input logic [PHT_INDEX_W-1:0] pht_index, // GShare index (0 when off)
@@ -130,8 +129,6 @@ module DecoderSlice
         .immediate_low(packet.common.immediate[4:0])
     );
     assign packet.common.immediate[31:5] = immediate_direct[31:5];
-    // Reserved packet field; execution derives fall-through locally.
-    assign packet.common.next_pc = 'x;
     assign packet.common.rs1 = rs1_in;
     assign packet.common.fp_consumer = SUPPORT_FLOAT && fp_consumer_in;
     assign packet.common.rs1_float = rs1_float_in;
@@ -209,7 +206,6 @@ module DecoderSlice
         .operation(branch_operation)
     );
     assign packet.bru.operation = ok ? branch_operation : BR_NONE;
-    assign packet.bru.is_branch = is_branch;
     assign packet.bru.is_compressed = is_compressed;
     assign packet.bru.predicted_taken = predicted_taken;
     assign packet.bru.pht_index = pht_index;
@@ -394,23 +390,6 @@ module DecoderSlice
         end
     end
 
-    // system.fence_predecessor
-    always_comb begin
-        packet.system.fence_predecessor = 4'bxxxx;
-        case (1'b1)
-            !is_compressed && op == 7'b0001111 && f3 == 0: packet.system.fence_predecessor = instruction[27:24];
-            default: ;
-        endcase
-    end
-
-    // system.fence_successor
-    always_comb begin
-        packet.system.fence_successor = 4'bxxxx;
-        case (1'b1)
-            !is_compressed && op == 7'b0001111 && f3 == 0: packet.system.fence_successor = instruction[23:20];
-            default: ;
-        endcase
-    end
 
     // csr.operation
     always_comb begin

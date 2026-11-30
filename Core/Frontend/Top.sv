@@ -24,6 +24,7 @@ module FrontendTop
     input logic [AGE_WIDTH-1:0] redirect_slot,
     input logic redirect_advanced, // Resolving group shifted once before recovery.
     input logic redirect_trap, // Trap recovery: also clears the whole producer table.
+    input logic redirect_fence, // FENCE/FENCE.I retire (with its redirect): clears the BTB.
     input TrapType_ interrupt_request, // Pending enabled interrupt; Decode tags a valid instruction.
     input logic stall,
 
@@ -104,6 +105,7 @@ module FrontendTop
         .redirect_pc(redirect_pc),
         .redirect_fault(redirect_fault),
         .redirect_taken(redirect_taken),
+        .redirect_fence(redirect_fence),
         .serve_data_reg(serve_data_reg),
         .serve_rs1(serve_rs1),
         .serve_rs2(serve_rs2),
@@ -189,7 +191,6 @@ module FrontendTop
                 consumed_packet = 'x;
                 consumed_packet.common = dispatch_packet[lane].common;
                 consumed_packet.common.fp_consumer = 'x;
-                consumed_packet.common.next_pc = 'x;
                 consumed_packet.system = dispatch_packet[lane].system;
                 consumed_packet.csr = dispatch_packet[lane].csr;
             end
@@ -199,7 +200,6 @@ module FrontendTop
                 consumed_packet = 'x;
                 consumed_packet.common = dispatch_packet[lane].common;
                 consumed_packet.common.fp_consumer = 'x;
-                consumed_packet.common.next_pc = 'x;
                 consumed_packet.common.rs1_float = 'x;
                 consumed_packet.common.rs2_float = 'x;
                 consumed_packet.common.rd_float = 'x;
@@ -217,7 +217,6 @@ module FrontendTop
                 consumed_packet = 'x;
                 consumed_packet.common = dispatch_packet[lane].common;
                 consumed_packet.common.fp_consumer = 'x;
-                consumed_packet.common.next_pc = 'x;
                 if (CAPS[0] || (CAPS[2] && SUPPORT_FLOAT))
                     consumed_packet.memory = dispatch_packet[lane].memory;
                 if (CAPS[1] && SUPPORT_ATOMIC) begin
@@ -237,7 +236,6 @@ module FrontendTop
                 consumed_packet = 'x;
                 consumed_packet.common = dispatch_packet[lane].common;
                 consumed_packet.common.fp_consumer = 'x;
-                consumed_packet.common.next_pc = 'x;
                 consumed_packet.common.immediate = 'x;
                 if (CAPS[0] && SUPPORT_FLOAT)
                     consumed_packet.fp = dispatch_packet[lane].fp;

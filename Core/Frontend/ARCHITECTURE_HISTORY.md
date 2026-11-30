@@ -3741,3 +3741,132 @@ Validation: none. Not linted, simulated or synthesized.
 - Invariants: the prediction register always holds the window last captured at stage_transfer, with packet_keep = stage_keep, so the first kept event is the same. A return's committed taken bit is FetchTop's override (bp_branch && slot_return && top_valid) computed in that same staging cycle, so staged_pop = ret && top_valid && keep matches; staged_freeze = jalr && !(ret && top_valid) && keep matches the old rule (a JALR call pushes and freezes).
 - Tradeoff: removes four commit-side classifiers, four PC + length adders and the priority chain (LUT savings unmeasured); adds two flops.
 - Validation: none (not simulated or synthesized).
+
+
+## 2026-11-29 - BTB verify by slot instead of address (BTB clear on FENCE/FENCE.I)
+
+- Reason: worst path (-0.663 ns) ran partial_half_reg -> slot-0 instruction -> immediate decode -> BranchTarget PC + imm adder -> RAS override -> stage_steered_slot 16-bit compare -> stage_fix. Measured (temporary BenchTop counters, current RTL): fixes 50,029 Dhrystone / 165,440 CoreMark; of those, BTB taken vs frontend not taken 2,003 / 61,113, BTB miss vs frontend taken 42,026 / 97,787, both taken to different addresses 6,000 / 7,180. Only the last needs more than direction bits.
+- Change: BTB entries store the taken slot (SLOT_W bits) and whether slot 0 was a leading partial; lookup returns them (registered with the hit and carried into staging). stage_fix = (btb_hit != any_taken) || (btb_hit && any_taken && (first taken slot != entry slot || entry partial != tail_partial || (return entry && steered RAS top != current RAS top))). stage_steered_slot/stage_taken_match/stage_steered_sequential and the address compares are removed; stage_fix_pc is unchanged. The commit writes the first taken slot and the window's partial state (prediction_partial, registered at stage_transfer). BackendTop exports redirect_fence (= entry_fence_i, FENCE or FENCE.I trap redirect) through CoreTop, FrontendTop and FetchTop to Queue, where it clears every BTB valid bit.
+- Invariants: the BTB key is the full window start address, so a slot (plus leading-partial state) names one instruction, and a direct target is a function of its bits and PC. Return entries compare the RAS top they steered to with the top the return now predicts (both flops). Code modified in place requires FENCE.I, which clears the BTB.
+- Tradeoffs: a direction disagreement whose target equals the sequential address now refetches (harmless, rare). FENCE also clears the BTB. 3 bits per BTB entry. Expected path: direction bits + slot compare -> stage_fix (unmeasured).
+- Validation: see below.
+- Validation: Verilator bench (SystemTop) Dhrystone and CoreMark PASS. Dhrystone 716184 timed cycles (unchanged), CoreMark 3319989 -> 3318890 (3.013 CoreMark/MHz). Not synthesized.
+
+
+## 2026-11-29 - BTB lookup: registered sequential address, tag-only key
+
+- Reason: worst path (-0.764 ns) ran prefetch_pc -> + FETCH_WORDS*4 adder -> prefetch_pc_next select -> BTB LUTRAM read address (fo 43) -> 16-bit key compare -> btb_hit.
+- Change: Queue keeps prefetch_seq = prefetch_pc + FETCH_WORDS*4 as a flop (loaded from prefetch_pc_next + FETCH_WORDS*4 on the same edge as prefetch_pc; reset RESET_VECTOR + FETCH_WORDS*4); the sequential candidate of prefetch_pc_next is that flop. BTB stores and compares only the PC bits above the index (TAG_W = FETCH_PC_WIDTH - IDX_W - 1), for hit and invalidate.
+- Invariants: prefetch_seq always equals prefetch_pc + one window (same wrap at FETCH_PC_WIDTH). The index bits of a key equal the lookup index by construction, so the tag compare is exact.
+- Tradeoff: FETCH_PC_WIDTH flops; the adder now ends at a flop after the prefetch_pc_next select. Narrower key LUTRAM.
+- Validation: see below.
+- Validation: Verilator bench Dhrystone and CoreMark PASS, cycle-identical (716184 / 3318890 timed). Not synthesized.
+
+
+## 2026-11-30 - Decode: interrupt tag selected last on the consume count
+
+- Reason: worst path (-0.763 ns) ran interrupt_request (SerialLane enum flop) -> inject_interrupt -> ends_group[0] -> valid_inputs -> min(valid_inputs, available_slots) -> Fetch FIFO head select (fo 116) -> fifo_head.
+- Change (Decode.sv): ends_group[0] no longer includes inject_interrupt. Instead inject_interrupt is the last select on the two consumers of the admitted count: serve_consumed_normal = inject_interrupt ? (available_slots != 0) : min(valid_inputs, available_slots), and the fresh-slot structural_valid = inject_interrupt ? (slot == 0) : valid_inputs > slot. (Replaces an interim edit that forced the count to '1, i.e. all ones, which consumed every valid serve slot regardless of room.)
+- Invariants: when inject_interrupt is set (admit && slot 0 valid), the old ends_group[0] term made valid_inputs = 1, so the count was min(1, available_slots) and only fresh slot 0 was valid; both overrides reproduce exactly that. When it is clear, ends_group is unchanged. Nothing younger than the interrupt-tagged slot is admitted.
+- Tradeoff: interrupt_request drives only final 2:1 selects instead of the head of the valid_inputs chain; a few LUTs for the second mux (unmeasured).
+- Validation: none (not simulated or synthesized).
+
+
+## 2026-11-30 - ALU: SRA sign fill applied after the barrel shifter
+
+- Reason: worst path (-0.841 ns) ran alu_control.arithmetic_shift (fo 17) -> right_operand[32] (the SRA fill bit) -> through the 33-bit >>> barrel -> bypass_result (ENABLE_SHIFT_BYPASS) -> operand source mux -> source_1.
+- Change (ArithmaticUnit.sv): right_result = (lhs >> shamt) | ({32{arithmetic_shift && lhs[31]}} & ~(32'hFFFF_FFFF >> shamt)). The fill mask depends only on the shift amount (parallel with the barrel); the fill bit joins at the last level.
+- Invariants: bit-identical to the 33-bit arithmetic shift for every lhs, shamt and SRL/SRA: the vacated top shamt bits are the sign bit for SRA and zero for SRL; the remaining bits are the logical shift.
+- Tradeoff: one 32-bit mask (shift-amount decode) in place of the 33rd barrel column; LUT count change unmeasured.
+- Validation: none (not simulated or synthesized).
+
+
+## 2026-11-30 - Reverted: ALU SRA sign fill after the barrel shifter
+
+- The post-barrel fill mask (entry above) is reverted to the original 33-bit arithmetic shift (right_operand = {arithmetic_shift && lhs[31], lhs}; >>> shamt).
+- Measured (user's synthesis run): WNS unchanged or slightly worse, TNS increased. The mask logic did not shorten the shifter-to-bypass paths in the mapped netlist.
+
+
+## 2026-11-30 - ALU: SRAI sign-fill mask precomputed at the operand stage
+
+- Reason: worst path (-0.841 ns) ran alu_control.arithmetic_shift (fo 17, 0.95 ns route) -> SRA fill bit -> 33-bit >>> barrel -> bypass_result -> operand source mux -> source_1. Turning ENABLE_SHIFT_BYPASS off costs 4.3% CoreMark/MHz (measured: 3.013 -> 2.882), so shifts keep the bypass.
+- Change:
+  - IntegerLane.sv: fill_mask (32 flops) registered with the operands from the decode packet: ~(32'hFFFF_FFFF >> immediate[4:0]) for SRA with an immediate amount, else 0. alu_control.arithmetic_shift now means register-amount SRA only.
+  - ArithmaticUnit.sv: one logical right shifter (lhs >> rhs[4:0]) shared by both outputs. bypass_result's right shift = logical | (fill_mask & lhs[31]); the full result also ORs the register-SRA fill (arithmetic_shift && lhs[31]) & ~(FFFF_FFFF >> rhs[4:0]).
+  - Definitions.sv alu_bypassable(operation, source): SRA bypasses only with a non-register source; Decode.sv passes packets_out[writer].alu.source.
+- Invariants: for SRAI the immediate is the shift amount (rhs = immediate via override_2), so fill_mask equals the vacated-bit mask and both outputs equal the arithmetic shift. Register SRA: full result correct via the rhs-decoded mask; bypass_result is not, but Decode never bypasses it (alu_bypassable), so consumers take the index-one forward. SRL/SLL unchanged.
+- Tradeoff: on the bypass path the SRA control and its fill no longer enter the barrel (no control flop, no rhs mask decode in the cycle); the fill joins at the last level from a flop. Costs 32 flops per ALU lane plus the immediate mask decode (operand stage, off critical paths). Register-amount SRA loses same-cycle bypass (rare). Expected gain on this path ~0.6-0.9 ns (removes the 0.95 ns control route and the LUT2), unmeasured; the lhs data path through the barrel remains.
+- Validation: none (not simulated or synthesized).
+
+
+## 2026-11-30 - LSU direct-send decision precomputed; RAM write enables from a store-side address
+
+- Reason: worst path (-0.704 ns) ran direct_inflight -> direct_keep (LUT2) -> idle (unsent - direct_keep == squashed_q ...) -> direct_select (fo 22) -> request_address mux (fo 22, 1.36 ns route) -> RAM bank/byte write-enable decode -> RAMB36 WEA. Stores never direct-send, yet the write enables decoded the direct-selected address.
+- Change:
+  - LoadStoreUnit.sv: direct_keep = direct_kept (kept is only ever set with sent_direct, as is direct_inflight; kept now also gated by !reset). idle is built from flops set one edge earlier from the counters' next-state values: idle_lock_q (lock_timer == 0 && !locked), sendable0_q/sendable1_q (unsent - squashed_q == 0 / == 1), awaiting0_q/awaiting1_q (awaiting_response == 0 / == 1); idle = idle_lock_q && (direct_keep ? sendable1_q : sendable0_q) && (awaiting0_q || (awaiting1_q && response_valid)). idle_lock_q resets to 0 (no direct send in or right after reset). New outputs request_store = queue_valid && head.store and request_write_address = head.address.
+  - Backend/Top.sv, Core/Top.sv, SystemTop.sv, sim/verilator/CoreBench.sv: wiring (tie-offs without a memory lane).
+  - Crossbar.sv: ram_data_store = request_store && !request_write_address[31].
+  - RAM.sv: data_write input replaced by data_store / data_write_address. Per-bank write enable = data_store && write-address bank match, with the byte mask. Port B now reads data_row every cycle (no enable); the row address is still data_address.
+  - Synthesis/Scripts/common.tcl: request_store and request_write_address[*] added to the BackendTop OOC request output delays.
+- Invariants: direct_valid and queue_valid are exclusive (idle requires sendable == direct_keep; queue_valid requires sendable != 0 and !direct_keep), so request_store equals request_valid && request_write and, when set, request_address equals the head address. The data response is read only in the cycle after its request (the crossbar has no hold register), so an always-reading port B returns the same data. Device stores still never write RAM (address bit 31).
+- Tradeoff: WEA and the port-B enable no longer depend on the direct-send select; that select now drives only the address mux into the BRAM address pins. Adds five flops and a 32-bit port; port B reads every cycle (power, not function). Gain unmeasured.
+- Validation: none (not simulated or synthesized).
+
+
+## 2026-11-30 - Packet cleanup; BRU fall-through and direct target registered in the operand stage
+
+- Reason: decoder/packet audit after the lanes were finished. Remove fields nothing reads, and move packet-only arithmetic out of execute (operand stage as post-decode correction).
+- Change:
+  - Definitions.sv: removed DecodeCommon_.next_pc (always 'x), DecodeBru_.is_branch (never read downstream), DecodeSystem_.fence_predecessor/fence_successor (never read).
+  - DecoderSlice.sv: removed their assignments and the is_branch input; Decode.sv no longer connects it. Issue.sv: removed the next_pc don't-care candidate copy (decoder_packet[i] = packets_out[index_array[i]]). Frontend/Top.sv: removed the next_pc don't-care lines. Dispatch README updated.
+  - IntegerLane.sv (BRU lanes): next_pc_q = pc + (compressed ? 2 : 4) and direct_target_q = pc + immediate, registered from decoder_payload[0] under !stall with the operands. next_pc (link result, fall-through recovery) reads next_pc_q.
+  - BranchUnit.sv: pc input replaced by direct_target; target_sum = JALR ? source_1 + immediate : direct_target.
+- Invariants: decoder_payload[1] is decoder_payload[0] captured on the same !stall edge, so both flops match the execute-stage packet. Removed fields had no readers, so behaviour is unchanged.
+- Tradeoff: two 32-bit adders move from execute (target/link/redirect paths) to the operand stage, which reads flops only; 64 flops per BRU lane. Packet fields removed were already trimmed by synthesis (no area change expected from them).
+- Validation: none (not simulated or synthesized).
+
+
+## 2026-11-30 - ALU: separate bypass shifter driven by an immediate shift-amount flop
+
+- Reason: worst path (-0.787 ns) ran lane 2 source_2_reg[4] (shift amount, the shared rs2 operand flop, fo 127, 1.05 ns route) -> barrel (4 LUT levels) -> bypass_result -> 0.9 ns route -> operand mux -> lane 1 source_1.
+- Measured motivation: static shift counts in the CoreMark kernels (core_*.o, -O2): slli/c.slli 119, srli/c.srli 73, srai/c.srai 26, sll 1, srl/sra 0. Register-amount shifts are about 0.5%.
+- Change:
+  - IntegerLane.sv: bypass_shamt (5 flops) <= decoder_payload[0].common.immediate[4:0] every advancing edge, unconditionally.
+  - ArithmaticUnit.sv: new input bypass_shamt. bypass_result's shift term uses its own barrel: (lhs << bypass_shamt) and (lhs >> bypass_shamt) | (fill_mask & lhs[31]). The full result keeps the rhs-driven shifters (all shifts, including register amounts).
+  - Definitions.sv alu_bypassable: SLL/SRL/SRA bypass only when source != ALU_RS1_RS2 (immediate amount). Register-amount shifts wait for the index-one forward.
+- Invariants: for SLLI/SRLI/SRAI rhs = immediate (override_2), so bypass_shamt == rhs[4:0] and the bypass value equals the result. Other ops never consume the bypass shift term (shift controls 0, or not bypassable).
+- Tradeoff: second 32-bit barrel per ALU lane (~100-150 LUTs, unmeasured); the bypass shifter's amount is a decode-sourced low-fanout flop, off the operand mux; register-amount shifts lose same-cycle bypass. The slice bypass (ENABLE_SLICE_BYPASS, currently 0) uses the full result and its slower shifter.
+- Validation: none (not simulated or synthesized).
+
+
+## 2026-11-30 - Integer register file: flops and direct read muxes (LVT/LUT RAM removed)
+
+- Reason: the LVT read path was the worst path twice (-0.860, -0.812 ns): read index -> 32:1 live-value lookup (LUT6, LUT6, MUXF7, LUT6) -> fanout-32 bank select -> per-bit bank data select -> lane operand mux -> source_1/2.
+- Change (Core/Backend/Support/IntegerFile.sv): 31 x 32 flops (entry 0 constant zero); each entry's write takes the highest-numbered enabled port addressing it; each read port is registers[read_addr]. Interface and parameters unchanged (Backend/Top instantiates READ_PORTS = 2*RF_LANES+1, WRITE_PORTS = ISSUE_WIDTH).
+- Invariants: same semantics as before: edge writes, combinational reads, x0 never written and reads zero (constant entry, no compare), higher port wins on a same-register write.
+- Tradeoff: the read becomes a single 32:1 data mux from the index (no lookup ahead of it). Costs 992 flops plus a 32:1 mux per bit per read port (roughly 8-11 LUTs per bit per port) and per-entry write muxes, versus LUT RAM banks replicated per read port; expect a substantial LUT increase (unmeasured).
+- Validation: none (not simulated or synthesized).
+
+
+## 2026-11-30 - Reverted: flop register file (back to LUT RAM banks + LVT)
+
+- The flop/32:1-mux IntegerFile (entry above) is reverted before synthesis, on its estimated area: ~2-2.5K extra LUTs and ~990 flops on a 16,437-LUT / 7,411-FF baseline (SystemTop, xc7a100t-3, routed, WNS -0.812, TNS -495). The LVT read path remains open; the alternative on record is an issue-time LVT lookup registered with the packet (with same-edge write correction).
+
+
+## 2026-11-30 - Integer RF: LVT bank looked up at issue and carried in the issuer packet
+
+- Reason: the LVT read path (read index -> 32:1 live-value lookup -> fanout-32 bank select -> bank data select -> operand mux -> source_1/2) was the worst path twice (-0.860, -0.812 ns). The flop register file alternative was rejected on area (entries above).
+- Change:
+  - DerivedParameters.sv: RF_BANK_W (= $clog2(ISSUE_WIDTH), 1 when single-issue). Definitions.sv IssuerPacket_: rf_bank_1, rf_bank_2.
+  - IntegerFile.sv: new read_bank input per read port (data select is bank_data[read_bank]); new rf_live output (the LVT). Banks and LVT writes unchanged.
+  - Backend/Top.sv: outputs rf_live, rf_write_valid (write_en before the !stall || trap gate), rf_write_addr; read_bank[port] driven from issuer_packet[lane].rf_bank_1/2 (serial: rf_bank_1).
+  - Core/Top.sv, Frontend/Top.sv, Dispatch/Top.sv: wiring. Frontend/Top keeps rf_bank_1 in the serial lane's otherwise-don't-care issuer packet.
+  - Issue.sv: per buffer slot, rf_bank_of(rs) = rf_live[rs], overridden by every enabled RF write port addressing rs (highest port last), for rs1 and rs2; issued through the existing index_array select.
+- Invariants: the issue register captures only on non-stall edges, where rf_write_valid/addr are exactly the RF writes landing on that edge; the override reproduces the LVT's post-edge entry (same port-priority rule), so read_bank equals what the operand stage's own LVT lookup would return. Under stall nothing is captured and no RF write lands except on a trap edge, which flushes the held (younger) packet. x0 reads zero regardless of bank.
+- Tradeoff: the operand-stage RF read loses the 32:1 LVT lookup and its fanout-32 select (the bank is a flop); Issue gains a 32:1 lookup plus ISSUE_WIDTH 5-bit compares per source per slot, from flops and the writeback port signals, ahead of the issue register (which also carries 2*RF_BANK_W more bits per lane). The writeback port signals now also reach Issue (new cross-module path; watch it). FrontendTop/BackendTop OOC flows: the new rf_* ports are unconstrained there.
+- Validation: none (not simulated or synthesized).
+
+
+## 2026-11-30 - Reverted: issue-time LVT bank lookup
+
+- The issue-time LVT lookup (entry above) is fully reverted: IntegerFile, DerivedParameters (RF_BANK_W), IssuerPacket_ rf_bank_1/2, Issue, Dispatch/Top, Frontend/Top, Core/Top and Backend/Top wiring are back to the previous state. The user reported the change broke the core (failure details not recorded). The LVT read path remains the open worst-path family.

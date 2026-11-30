@@ -335,15 +335,7 @@ module Issuer
         end
     end
     for (genvar i = 0; i < TOTAL_LANE_COUNT; i++) begin : gen_lane_mux
-        // Remove the reserved field before lane selection so it has no mux.
-        DecoderPacket_ candidates [ISSUE_WIDTH];
-        for (genvar slot = 0; slot < ISSUE_WIDTH; slot++) begin : packet_candidates
-            always_comb begin
-                candidates[slot] = packets_out[slot];
-                candidates[slot].common.next_pc = 'x;
-            end
-        end
-        assign decoder_packet[i] = candidates[index_array[i]];
+        assign decoder_packet[i] = packets_out[index_array[i]];
         assign issuer_packet[i] = issuer_packet_internal[index_array[i]];
     end
 

@@ -42,6 +42,11 @@ module Crossbar
     input logic request_valid,
     input logic request_direct, // direct send: never enable a device
     input logic [31:0] request_address,
+    // Store-side view (LSU queue head): request_valid && request_write, and
+    // its address. Decoded separately so the RAM write enables never see the
+    // direct-send address select.
+    input logic request_store,
+    input logic [31:0] request_write_address,
     output logic request_ready,
     output logic response_valid,
     output logic [31:0] response_data,
@@ -59,6 +64,7 @@ module Crossbar
     output logic uart_enable,
     input logic [31:0] uart_rdata,
     output logic ram_data_enable,
+    output logic ram_data_store, // a store to RAM (write enables only)
     input logic [31:0] ram_data_rdata,
     output logic ram_fetch_enable,
     output logic [31:0] ram_fetch_address,
@@ -78,6 +84,7 @@ module Crossbar
     // One address bit: a device access must not touch the RAM (its truncated
     // row index would alias real RAM).
     assign ram_data_enable = request_valid && to_ram;
+    assign ram_data_store = request_store && !request_write_address[31];
 
     // ------------------------------------------------------------ fetch
     assign ram_fetch_enable = fetch_request;

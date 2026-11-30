@@ -36,8 +36,8 @@ module SystemTop
         system_reset <= reset || reset_count != 3'(RESET_CYCLES);
     end
 
-    logic request_valid, request_write, request_direct, request_ready;
-    logic [31:0] request_address, request_data;
+    logic request_valid, request_write, request_direct, request_ready, request_store;
+    logic [31:0] request_address, request_data, request_write_address;
     logic [3:0] request_mask;
     logic [1:0] request_size;
     logic response_valid, response_ready;
@@ -55,7 +55,8 @@ module SystemTop
         .clk, .reset(system_reset),
         .fetch_request, .fetch_address, .fetch_data, .fetch_valid, .interrupt, .interrupt_type, .time_value(mtime),
         .timer_pending, .software_pending,
-        .request_valid, .request_write, .request_direct, .request_address, .request_data,
+        .request_valid, .request_write, .request_direct, .request_store, .request_write_address,
+        .request_address, .request_data,
         .request_mask, .request_size, .request_ready, .response_valid,
         .response_data, .response_ready
     );
@@ -63,17 +64,18 @@ module SystemTop
     // The request bus (write, address, data, mask) fans out to every target
     // unchanged; the Crossbar supplies only the per-target enables (devices
     // gated off for direct sends) and the response select.
-    logic clint_enable, uart_enable, ram_data_enable;
+    logic clint_enable, uart_enable, ram_data_enable, ram_data_store;
     logic [31:0] clint_rdata, uart_rdata, ram_data_rdata;
 
     Crossbar crossbar (
         .clk, .reset(system_reset),
         .request_valid, .request_direct, .request_address, .request_ready, .response_valid,
+        .request_store, .request_write_address,
         .response_data, .response_ready,
         .fetch_request, .fetch_address, .fetch_data, .fetch_valid,
         .clint_enable, .clint_rdata,
         .uart_enable, .uart_rdata,
-        .ram_data_enable, .ram_data_rdata,
+        .ram_data_enable, .ram_data_store, .ram_data_rdata,
         .ram_fetch_enable, .ram_fetch_address, .ram_fetch_data
     );
 
@@ -93,7 +95,8 @@ module SystemTop
 
     RAM #(.HEX_FILE(HEX_FILE)) ram (
         .clk,
-        .data_enable(ram_data_enable), .data_write(request_write), .data_address(request_address),
+        .data_enable(ram_data_enable), .data_address(request_address),
+        .data_store(ram_data_store), .data_write_address(request_write_address),
         .data_wdata(request_data), .data_mask(request_mask), .data_rdata(ram_data_rdata),
         .fetch_enable(ram_fetch_enable), .fetch_address(ram_fetch_address), .fetch_data(ram_fetch_data)
     );

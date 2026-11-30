@@ -45,6 +45,13 @@ module LoadStoreUnit
     output logic request_valid, request_write,
     // The request is a direct send: the crossbar must not enable a device.
     output logic request_direct,
+    // Store-side view of the same request, from the queue head only (stores
+    // never direct-send): request_store = request_valid && request_write, and
+    // request_write_address = request_address whenever request_store is set.
+    // The RAM's write enables decode these, keeping the direct-send select off
+    // them (timing).
+    output logic request_store,
+    output logic [31:0] request_write_address,
     output logic [31:0] request_address, request_data,
     output logic [3:0] request_mask,
     output logic [1:0] request_size,
@@ -151,7 +158,9 @@ module LoadStoreUnit
     wire head_ready = !reset && unsent != squashed_q;
     // Direct-send settlement state (see the direct block below).
     logic direct_inflight, direct_kept;
-    wire direct_keep = direct_inflight && direct_kept;    // settle this cycle
+    // direct_kept is only set with sent_direct, as is direct_inflight, so the
+    // kept flag alone is the settle condition (one flop, no AND).
+    wire direct_keep = direct_kept;                       // settle this cycle
     wire direct_absorb = direct_inflight && !direct_kept; // swallow this response
     // A head that was just sent directly (direct_keep) is not resent.
     wire queue_valid = head_ready && !direct_keep;
@@ -182,11 +191,20 @@ module LoadStoreUnit
     // send_head as if sent from the queue.
     logic direct_valid;
     logic direct_select; // address/size select: flops only (idle && early_load)
+    logic idle_lock_q, sendable0_q, sendable1_q, awaiting0_q, awaiting1_q;
     if (DIRECT_SEND) begin : direct
-        wire idle = lock_timer == 0 && unsent - Count'(direct_keep) == squashed_q && !locked &&
-            // With one owed, response_ready is already 1, so response_valid is
-            // the completion (avoids a loop through response_ready -> sent).
-            (awaiting_response == '0 || (awaiting_response == Count'(1) && response_valid));
+        // Every term is precomputed into a flop one edge earlier (timing: the
+        // select feeds the bus address mux), leaving a mux by direct_keep and
+        // the live response_valid:
+        //   idle_lock_q   lock_timer == 0 && !locked
+        //   sendable0/1_q unsent - squashed_q == 0 / == 1, so
+        //                 unsent - direct_keep == squashed_q is
+        //                 direct_keep ? sendable1_q : sendable0_q
+        //   awaiting0/1_q awaiting_response == 0 / == 1
+        // With one owed, response_ready is already 1, so response_valid is
+        // the completion (avoids a loop through response_ready -> sent).
+        wire idle = idle_lock_q && (direct_keep ? sendable1_q : sendable0_q) &&
+            (awaiting0_q || (awaiting1_q && response_valid));
         assign direct_select = idle && early_load[0];
         assign direct_valid = direct_select;
     end else begin : no_direct
@@ -203,6 +221,11 @@ module LoadStoreUnit
     // always come from the queue head. Only address/size (and write) select.
     assign request_data = queue[send_head].data;
     assign request_write = !direct_valid && queue[send_head].store;
+    // direct_valid and queue_valid are exclusive (idle needs no sendable entry
+    // beyond the one being settled, and queue_valid excludes that one), so
+    // this equals request_valid && request_write without the direct terms.
+    assign request_store = queue_valid && queue[send_head].store;
+    assign request_write_address = queue[send_head].address;
     assign request_mask = queue[send_head].mask;
     assign request_size = direct_select ? size[0] : queue[send_head].size;
     wire sent = request_valid && request_ready;
@@ -220,7 +243,7 @@ module LoadStoreUnit
         direct_inflight <= !reset && sent_direct;
         // A device-half address is not kept: the crossbar blocked the device,
         // so the entry stays unsent and the queue sends it next.
-        direct_kept <= sent_direct && enqueue && pending[0] && !address[0][31];
+        direct_kept <= !reset && sent_direct && enqueue && pending[0] && !address[0][31];
     end
     // Responses are only ever due while something is outstanding (keeps the
     // AGU off this output).
@@ -253,7 +276,19 @@ module LoadStoreUnit
             used <= '0;
             full <= 1'b0;
             busy <= 1'b0;
+            idle_lock_q <= 1'b0; // no direct send in or right after reset
+            sendable0_q <= 1'b1;
+            sendable1_q <= 1'b0;
+            awaiting0_q <= 1'b1;
+            awaiting1_q <= 1'b0;
         end else begin
+            // Direct-send idle terms for the next cycle (see the direct block):
+            // the same next-state values as the counters below.
+            idle_lock_q <= !trap_edge && lock_timer <= 2'd1 && !locked && !(enqueue && any_fault);
+            sendable0_q <= sendable + pushes - Count'(sent_queue || direct_keep) - squashed == '0;
+            sendable1_q <= sendable + pushes - Count'(sent_queue || direct_keep) - squashed == Count'(1);
+            awaiting0_q <= awaiting_response + Count'(sent) - Count'(completed) == '0;
+            awaiting1_q <= awaiting_response + Count'(sent) - Count'(completed) == Count'(1);
             awaiting_response <= awaiting_response + Count'(sent) - Count'(completed);
             held_trap <= trap && !advance;
             if (trap_edge) lock_timer <= 2'(LOCK_CYCLES);

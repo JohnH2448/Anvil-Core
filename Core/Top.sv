@@ -25,6 +25,9 @@ module CoreTop
     // errors: memory traps are detected in the AGU.
     output logic request_valid, request_write,
     output logic request_direct, // direct send: crossbar blocks devices
+    // Store-side request view (queue head only): RAM write enables.
+    output logic request_store,
+    output logic [31:0] request_write_address,
     output logic [31:0] request_address, request_data,
     output logic [3:0] request_mask,
     output logic [1:0] request_size, // MemorySize_
@@ -39,7 +42,7 @@ module CoreTop
     logic watch [TOTAL_LANE_COUNT-1:0][EXECUTION_UNROLL:0];
     logic stall, redirect_fetch, redirect_taken;
     logic [AGE_WIDTH-1:0] redirect_slot;
-    logic redirect_advanced, redirect_trap;
+    logic redirect_advanced, redirect_trap, redirect_fence;
     logic [31:0] redirect_pc;
     // Redirect target above the trimmed fetch PC range (device half, or RAM
     // beyond MAX_MEMORY_ADDRESS). The frontend only sees this fault bit.
@@ -54,7 +57,7 @@ module CoreTop
     FrontendTop frontend (
         .clk, .reset,
         .fetch_request, .fetch_address, .fetch_data, .fetch_valid, .stall,
-        .redirect_fetch, .redirect_taken, .redirect_pc, .redirect_fault, .redirect_slot, .redirect_advanced, .redirect_trap, .interrupt_request,
+        .redirect_fetch, .redirect_taken, .redirect_pc, .redirect_fault, .redirect_slot, .redirect_advanced, .redirect_trap, .redirect_fence, .interrupt_request,
         .train_valid, .train_taken, .train_age, .train_pht, .redirect_ras,
         .decoder_packet, .issuer_packet, .accept_vector, .watch
     );
@@ -62,10 +65,11 @@ module CoreTop
     BackendTop backend (
         .clk, .reset, .external_stall(1'b0), .stall,
         .decoder_packet, .issuer_packet, .accept_vector, .watch,
-        .redirect_fetch, .redirect_taken, .redirect_pc, .redirect_slot, .redirect_advanced, .redirect_trap, .result_trap(), .trap(),
+        .redirect_fetch, .redirect_taken, .redirect_pc, .redirect_slot, .redirect_advanced, .redirect_trap, .redirect_fence, .result_trap(), .trap(),
         .train_valid, .train_taken, .train_age, .train_pht, .redirect_ras,
         .interrupt, .interrupt_type, .interrupt_request, .time_value, .timer_pending, .software_pending,
-        .request_valid, .request_write, .request_direct, .request_address, .request_data,
+        .request_valid, .request_write, .request_direct, .request_store, .request_write_address,
+        .request_address, .request_data,
         .request_mask, .request_size, .request_ready, .response_valid,
         .response_data, .response_ready
     );

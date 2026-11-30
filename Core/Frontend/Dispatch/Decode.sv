@@ -142,7 +142,6 @@ module DecodeStage
             .rs2_used_in(serve_rs2_used[i]),
             .rd_written_in(serve_rd_written[i]),
             .pc(serve_pc_reg[i]),
-            .is_branch(serve_branch_reg[i]),
             .is_compressed(serve_c_reg[i]),
             .predicted_taken(serve_taken_reg[i]),
             .pht_index(serve_pht_reg[i]),
@@ -160,13 +159,13 @@ module DecodeStage
     for (genvar i = 0; i < ISSUE_WIDTH; i++) begin : admission_boundary
         // Superset of every decode-known trap and MRET: fetch traps, all
         // SYSTEM/CSR encodings (ECALL, EBREAK, MRET, RO-CSR and FP-CSR
-        // ILLEGAL), FP state accesses (ILLEGAL while FS is Off), and the
-        // slot-0 interrupt tag. CSR/SYSTEM already issue one per group.
+        // ILLEGAL), and FP state accesses (ILLEGAL while FS is Off).
+        // CSR/SYSTEM already issue one per group. The slot-0 interrupt tag is
+        // handled by the serve_consumed_normal override below.
         assign ends_group[i] = serve_trap[i] != NONE ||
             DecodeCapability_'(serve_capability[i]) inside {CAP_SYSTEM, CAP_CSR} ||
             (SUPPORT_FLOAT && (DecodeCapability_'(serve_capability[i]) inside {CAP_FP_F, CAP_FP_CONVERT} ||
-                serve_rd_float[i] || serve_rs2_float[i])) ||
-            (i == 0 && inject_interrupt);
+                serve_rd_float[i] || serve_rs2_float[i]));
         // Exact: the decoded packet traps, or is MRET, FENCE or FENCE.I (all
         // flush and redirect at writeback).
         assign recovers[i] = packets[i].common.trap_type != NONE ||
@@ -190,7 +189,11 @@ module DecodeStage
     logic [COUNT_W-1:0] serve_consumed_normal;
     logic [COUNT_W-1:0] next_empty_slots;
     assign available_slots = empty_slots + issue_select_count;
-    assign serve_consumed_normal = valid_inputs < available_slots ? valid_inputs : available_slots;
+    // An injected interrupt consumes exactly slot 0 (when there is room): the
+    // same count ends_group gave it, but selected last, so interrupt_request
+    // stays off the valid_inputs/min chain (timing).
+    assign serve_consumed_normal = inject_interrupt ? COUNT_W'(available_slots != 0) :
+        (valid_inputs < available_slots ? valid_inputs : available_slots);
     assign next_empty_slots = available_slots - serve_consumed_normal;
     // Flush and stall are applied in Fetch: stall as a late 2:1 select between
     // the consumed-zero and normal outcomes, flush through queue validity.
@@ -310,7 +313,10 @@ module DecodeStage
         assign structural_usage[ISSUE_WIDTH + source_slot] =
             {serve_rd_written[source_slot], serve_rs2_used[source_slot], serve_rs1_used[source_slot]};
         assign structural_valid[source_slot] = packets_valid[source_slot];
-        assign structural_valid[ISSUE_WIDTH + source_slot] = valid_inputs > COUNT_W'(source_slot);
+        // An injected interrupt admits only slot 0 (late select, as for
+        // serve_consumed_normal; ends_group no longer carries the tag).
+        assign structural_valid[ISSUE_WIDTH + source_slot] = inject_interrupt ? (source_slot == 0) :
+            valid_inputs > COUNT_W'(source_slot);
         assign structural_sources[source_slot] = packets_out[source_slot];
         assign structural_sources[ISSUE_WIDTH + source_slot] = packets[source_slot];
     end
@@ -482,7 +488,7 @@ module DecodeStage
         // ALU -> ALU -> operand-latch chain exists.
         assign candidate_bypass_ready[writer] = ENABLE_BYPASS &&
             packets_out[writer].common.capability == CAP_ALU &&
-            alu_bypassable(packets_out[writer].alu.operation) &&
+            alu_bypassable(packets_out[writer].alu.operation, packets_out[writer].alu.source) &&
             !(SLICE_BYPASS_ON && (slice_rs1[writer] || slice_rs2[writer]));
     end
     // Per-operand readiness (valid-qualified); the slice bypass may override
@@ -746,4 +752,4 @@ module DecodeStage
     end
 endmodule
 
-// next_pc remains unassigned; execution must derive it later.
+// The packet has no next_pc; the integer lane registers it in its operand stage.

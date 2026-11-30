@@ -45,7 +45,6 @@ package Definitions;
         logic rd_float;
         logic fp_consumer; // Predecoded FP execution consumer; integer sources require RF.
         Enumerations::DecodeCapability_ capability;
-        logic [31:0] next_pc; // pc + 4, or pc + 2 for compressed instructions
         logic [31:0] immediate; // Shared ALU/BRU/memory immediate; CSR zimm in bits [4:0]
     } DecodeCommon_;
 
@@ -56,7 +55,6 @@ package Definitions;
 
     typedef struct packed {
         Enumerations::BranchOperation_ operation;
-        logic is_branch;
         logic predicted_taken;
         logic [DerivedParameters::PHT_INDEX_W-1:0] pht_index; // GShare index (0 when off)
         logic [DerivedParameters::RAS_CHECK_W-1:0] ras_rs1; // RAS: rs1 that makes a predicted return correct (0 when off)
@@ -102,8 +100,6 @@ package Definitions;
 
     typedef struct packed {
         Enumerations::SystemOperation_ operation;
-        logic [3:0] fence_predecessor;
-        logic [3:0] fence_successor;
     } DecodeSystem_;
 
     typedef struct packed {
@@ -191,12 +187,19 @@ package Definitions;
     // ENABLE_SHIFT_BYPASS, compares with ENABLE_COMPARE_BYPASS; otherwise they
     // reach consumers through the registered forward at index one. Decode's
     // candidate_bypass_ready and the lane's bypass output (ArithmaticUnit
-    // bypass_result) must agree on this set.
-    function automatic logic alu_bypassable(input Enumerations::AluOperation_ operation);
+    // bypass_result) must agree on this set. Shifts bypass only with an
+    // immediate amount: the bypass shifter takes its amount (and the SRA fill
+    // mask) from operand-stage flops loaded from the immediate (IntegerLane
+    // bypass_shamt / fill_mask), never from the shared rs2 operand flop. A
+    // register-amount shift waits for index one (about 0.5% of CoreMark's
+    // static shifts).
+    function automatic logic alu_bypassable(input Enumerations::AluOperation_ operation,
+                                            input Enumerations::AluSource_ source);
         return operation inside {Enumerations::ALU_ADD, Enumerations::ALU_SUB,
                 Enumerations::ALU_XOR, Enumerations::ALU_OR, Enumerations::ALU_AND} ||
             (Parameters::ENABLE_SHIFT_BYPASS &&
-                operation inside {Enumerations::ALU_SLL, Enumerations::ALU_SRL, Enumerations::ALU_SRA}) ||
+                operation inside {Enumerations::ALU_SLL, Enumerations::ALU_SRL, Enumerations::ALU_SRA} &&
+                source != Enumerations::ALU_RS1_RS2) ||
             (Parameters::ENABLE_COMPARE_BYPASS &&
                 operation inside {Enumerations::ALU_SLT, Enumerations::ALU_SLTU});
     endfunction
