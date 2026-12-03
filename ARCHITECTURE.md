@@ -5,6 +5,26 @@ Anvil-Core is a high-performance, heavily parameterizable processor provided as 
 ## This Document
 This document primarily serves to benefit the casual observer. That is, someone interested in the design for the microarchitectural specificities that allow it to function as a system. This is not an integration guide, Q/A section, or research paper. Many questions may very well be answerable in these categories through careful reading of this document, but that is not its primary reason to exist. Rather, it is a collection of how the processor works as a microarchitecture, giving insight into the design process, performance tradeoffs, decisions made, lessons learned, and data gathered. Authoring this allows myself as a designer to maintain a coherent blueprint of my own approach as well, which gets increasingly difficult to maintain internally as the design complexity increases. With that, the rest of the document will begin technical detail.
 
+## Overall Architecture
+Anvil-Core is a strictly in-order RISC-V RV32I[M][A][F]C core with 9-18 pipeline stages depending on the chosen configuration. It can be elaborated as scalar or superscalar, and maintains the optional ISA strings M, A, and F. The following parameters correspond the main architectural leavers available to be set by the user.
+```systemverilog
+// How many instructions may issue per cycle (Max: 2)
+parameter unsigned ISSUE_WIDTH = 2;
+// How many pipeline stages the backend unrolls to (Min: 1, Max: 10)
+parameter unsigned EXECUTION_UNROLL = 3;
+// Enables ALU direct bypass to operand selection (add, sub, xor, or, and)
+parameter bit ENABLE_BYPASS = 1;
+
+// Enables the core to support RISCV multiply instructions
+parameter bit SUPPORT_MUL = 1;
+// Enables the core to support RISCV divide instructions
+parameter bit SUPPORT_DIV = 1;
+// Enables the core to support RISCV floating point instructions
+parameter bit SUPPORT_FLOAT = 0;
+// Enables the core to support RISCV atomic instructions
+parameter bit SUPPORT_ATOMIC = 0;
+```
+
 ## Lane Model
 
 See the [CPU stall and redirect protocol](Core/STALL_AND_REDIRECT.md) for stage-by-stage backpressure, branch recovery timing, and producer ownership across a flush.
