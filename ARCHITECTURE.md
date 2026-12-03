@@ -1,3 +1,10 @@
+# Anvil-Core Architecture
+## Introduction
+Anvil-Core is a high-performance, heavily parameterizable processor provided as synthesizable SystemVerilog. Its primary aim is to serve as an FPGA softcore, with explicit optimizations and architecture that exist to address FPGA-native design constraints. However, the RTL remains generic such that it can be synthesized for arbitrary FPGA families or ASIC implementation. Anvil-Core also provides usefulness as a platform for architectural experimentation. Given its significant elaboration-time parameter set, Anvil-Core can be seen more as a processor generator than a single processor core. Synthesizing different configurations can provide useful insight into the performance knobs that drive competitive IPC and frequency, exposing differences in logical performance, utilization, frequency, and power usage.
+
+## This Document
+This document primarily serves to benefit the casual observer. That is, someone interested in the design for the microarchitectural specificities that allow it to function as a system. This is not an integration guide, Q/A section, or research paper. Many questions may very well be answerable in these categories through careful reading of this document, but that is not its primary reason to exist. Rather, it is a collection of how the processor works as a microarchitecture, giving insight into the design process, performance tradeoffs, decisions made, lessons learned, and data gathered. Authoring this allows myself as a designer to maintain a coherent blueprint of my own approach as well, which gets increasingly difficult to maintain internally as the design complexity increases. With that, the rest of the document will begin technical detail.
+
 ## Lane Model
 
 See the [CPU stall and redirect protocol](Core/STALL_AND_REDIRECT.md) for stage-by-stage backpressure, branch recovery timing, and producer ownership across a flush.
@@ -108,25 +115,3 @@ set_output_delay -clock frontend_clk -min 0.000 [all_outputs]
 | RV32IMC | 1 | 8 | 1 | 3 | 283.61 | 3.526 | 1,831 | 1,314 |
 | RV32IC | 1 | 8 | 1 | 3 | 279.25 | 3.581 | 1,821 | 1,310 |
 
-## Frontend TODOs
-
-- Detect sequential PC wrap, including compressed and split instructions. Define fault reporting and recovery.
-- Handle registered prediction_result[i].bp_target_wrapped for taken predictions, preserving instruction association.
-- Impliment RAS
-
-
-## Additional implementation TODOs
-
-- [ ] Implement FP dependencies, including rs3 and lane operand search.
-- [ ] Extend integer memory execution with atomics and floating-point loads/stores.
-- [ ] Decide on mtval contents and vectored mtvec.
-- [ ] Implement FloatingLane arithmetic, conversions, rounding, exceptions and result delivery.
-- [ ] Remaining SerialLane work: a writable mstatus.FS with fcsr/fflags/frm (aliased) once FP lanes exist, mtval contents.
-- [ ] Decide whether `serial_active` (tied low in CoreTop) is still needed.
-- [ ] Support issue widths above two if required.
-
-FP load forwarding policy is prepared as Parameters.FP_LOAD_RF_ONLY, default 0.
-Implement its enforcement with FloatingLane operand search: 0 permits searching
-memory lanes and 1 requires the youngest matching FP load owner to reach RF.
-Apply the policy to every FP source, including rs3, using the existing capture
-threshold index >= EXECUTION_UNROLL+1. The current lane shell does not enforce it.
