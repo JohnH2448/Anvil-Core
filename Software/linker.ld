@@ -17,13 +17,16 @@ SECTIONS
         *(.srodata .srodata.*)
     }
 
-    .data :
+    .data : ALIGN(4)
     {
+        __data_start = .;
         *(.data .data.*)
         . = ALIGN(8);
         /* Signed 12-bit offsets cover the first 4 KiB from this boundary. */
         __global_pointer$ = . + 0x800;
         *(.sdata .sdata.*)
+        . = ALIGN(4);
+        __data_end = .;
     }
 
     .preinit_array : ALIGN(4)
@@ -39,6 +42,19 @@ SECTIONS
         KEEP(*(SORT_BY_INIT_PRIORITY(.init_array.*)))
         KEEP(*(.init_array))
         PROVIDE_HIDDEN(__init_array_end = .);
+    }
+
+    /* Warm-reset support. The image is loaded into RAM once (bitstream /
+       loader), so .data is only pristine on the first start. crt0 saves .data
+       here on the first start (magic word absent: this NOLOAD area is zero in
+       a fresh image) and restores it on every later start (e.g. the board's
+       reset button, which keeps RAM). Not cleared with BSS. */
+    .data_snapshot (NOLOAD) : ALIGN(4)
+    {
+        __data_snapshot_magic = .;
+        . += 4;
+        __data_snapshot = .;
+        . += __data_end - __data_start;
     }
 
     .bss (NOLOAD) :

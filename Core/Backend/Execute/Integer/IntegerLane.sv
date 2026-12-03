@@ -290,7 +290,12 @@ module IntegerLane
     // the operands, so the ALU result select is a flat AND-OR of flops.
     AluControl_ alu_control_next, alu_control;
     always_comb begin
-        unique case (decoder_payload[0].alu.operation)
+        // Plain case with a default assignment: the decoder leaves
+        // alu.operation 'x for non-ALU ops, so synthesis may present raw
+        // values outside the enum here; a unique case would let it treat
+        // those as impossible.
+        alu_control_next = '{logic_op: LOGIC_NONE, default: 1'b0};
+        case (decoder_payload[0].alu.operation)
             ALU_ADD, ALU_SUB: alu_control_next = '{sum: 1'b1, logic_op: LOGIC_NONE, default: 1'b0};
             ALU_SLL: alu_control_next = '{shift_left: 1'b1, logic_op: LOGIC_NONE, default: 1'b0};
             ALU_SLT: alu_control_next = '{set_less: 1'b1, logic_op: LOGIC_NONE, default: 1'b0};

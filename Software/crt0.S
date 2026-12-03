@@ -12,7 +12,37 @@ _start:
     la t0, trap_entry
     csrw mtvec, t0
 
-    /* Initialized data is already in RAM. Clear only the aligned BSS. */
+    /* Initialized data is loaded into RAM once, with the image. First start
+       (snapshot magic absent): save .data to the snapshot. Later starts (warm
+       reset with RAM kept): restore .data from it, so every start sees
+       pristine initialized data. */
+    la t0, __data_snapshot_magic
+    lw t1, 0(t0)
+    li t2, 0x44415441          /* "DATA" */
+    la t3, __data_start
+    la t4, __data_end
+    la t5, __data_snapshot
+    beq t1, t2, .Lrestore_data
+.Lsave_data:
+    bgeu t3, t4, .Lsaved
+    lw t6, 0(t3)
+    sw t6, 0(t5)
+    addi t3, t3, 4
+    addi t5, t5, 4
+    j .Lsave_data
+.Lsaved:
+    sw t2, 0(t0)
+    j .Ldata_ready
+.Lrestore_data:
+    bgeu t3, t4, .Ldata_ready
+    lw t6, 0(t5)
+    sw t6, 0(t3)
+    addi t3, t3, 4
+    addi t5, t5, 4
+    j .Lrestore_data
+.Ldata_ready:
+
+    /* Clear the aligned BSS. */
     la t0, __bss_start
     la t1, __bss_end
 .Lclear_bss:

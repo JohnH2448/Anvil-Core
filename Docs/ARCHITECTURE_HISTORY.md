@@ -3870,3 +3870,33 @@ Validation: none. Not linted, simulated or synthesized.
 ## 2026-11-30 - Reverted: issue-time LVT bank lookup
 
 - The issue-time LVT lookup (entry above) is fully reverted: IntegerFile, DerivedParameters (RF_BANK_W), IssuerPacket_ rf_bank_1/2, Issue, Dispatch/Top, Frontend/Top, Core/Top and Backend/Top wiring are back to the previous state. The user reported the change broke the core (failure details not recorded). The LVT read path remains the open worst-path family.
+
+
+## 2026-12-01 - LSU: direct send structurally exclusive with the queue (hardware bring-up)
+
+- Reason: first hardware run (Cmod A7-35T, 10 and 100 MHz) corrupts program memory: an ILA capture shows instruction fetches at 0x44 (trap_entry) and 0x25C0 returning register-frame values that exist nowhere in the program image, so RAM rows in the code region were overwritten at run time. RTL simulation of the identical image (deterministic and with randomized X) passes.
+- Suspected mechanism (not yet confirmed by capture): RAM port B writes memory[data_row], with data_row taken from request_address, while the write enable and bank come from request_store / request_write_address (the queue head). request_address selects the direct-send load address when direct_select is set. Exclusivity of direct_valid and queue_valid was only argued from the precomputed sendable0_q/sendable1_q/awaiting0_q/awaiting1_q flops; if they are ever stale for a cycle, a direct load and a queued store share the bus and the store lands in the load's row.
+- Change (LoadStoreUnit.sv): direct_select = idle && early_load[0] && !queue_valid. Exclusivity is now structural. A suppressed direct send takes the normal queue path. request_store, the RAM write-enable path, is unchanged.
+- Tradeoff: queue_valid (head_ready: unsent != squashed_q compare, plus direct_keep) now feeds direct_select, which drives the bus address mux; expect a small increase on the direct-send address path (unmeasured).
+- Invariant: at most one of direct_valid / queue_valid per cycle, so request_address == request_write_address whenever request_store is set.
+- Validation: none yet (not simulated, not synthesized). Hardware result pending.
+
+
+## 2026-12-01 - Backend: incomplete unique cases made synthesis-safe (hardware bring-up)
+
+- Reason: Verilator lint (-Wall) flags CASEINCOMPLETE on several unique case statements. For an uncovered value Verilator keeps the assignments made before the case; synthesis (Vivado) treats a unique case as full and may drop those defaults. The decoder leaves alu.operation and csr.index 'x for instructions that do not use them, so synthesis may also present raw values outside the enum. Either way silicon can differ from simulation, a candidate cause of the Cmod A7 hardware failure (bogus trap, mcause 0 = instruction-address-misaligned, observed with the ILA).
+- BranchUnit.sv: added a BR_NONE item (actual_taken = 0) so the unique case is complete, and gated misaligned with operation != BR_NONE. BR_NONE is the operation of every non-branch op in a BRU lane; without the item, synthesis could assert misaligned (IntegerLane stamps MISALIGNED_INST) for non-branches whose pc + immediate is odd.
+- IntegerLane.sv: ALU control decode is now a plain case with a default assignment (alu_control_next = all-zero, LOGIC_NONE) before it.
+- SerialLane.sv: CSR read select is now a plain case with csr_read = 0 before it.
+- Not changed: Decode.sv capability cases (330/334). The uncovered encodings are not producible (capability is always assigned an enum value) and the existing comment intentionally leaves disabled capabilities unspecified for synthesis.
+- No default case items were added (project rule). Behavior in Verilator is unchanged for every producible value.
+- Validation: none yet (not simulated, not synthesized). Hardware result pending.
+
+
+## 2026-12-01 - Backend: trap-entry skid signals declared before use (silicon trap-entry bug)
+
+- Reason: on the Cmod A7 every trap, including the 1 s timer interrupt, recorded mcause = 0 and mepc = 0 (mstatus updated normally), which killed the monitor shell at the first timer tick. Vivado synthesis reports Synth 8-3848: nets lanes[0].serial_lane.entry_mret / entry_fence_i / entry_type / entry_pc have no driver (Backend/Top.sv:252-253). The serial lane instance in the lanes generate referenced entry_mret, entry_fence_i, entry_type, entry_pc (and trap_target) before their declaration further down the module. Vivado created new undriven implicit nets local to the generate scope; Verilator bound the module-level signals, so simulation was correct. On silicon trap entry saw type NONE, PC 0, no MRET and no FENCE.I.
+- Consequences on silicon before the fix: mcause/mepc always 0 for every trap; MRET and FENCE.I not recognized at trap entry. Never visible in simulation.
+- Change (Backend/Top.sv): the declarations of entry_mret, entry_fence_i, entry_type, entry_pc, trap_target moved above the lanes generate. No logic change.
+- Related, not changed: SerialLane.sv uses its localparam RETIRE_WIDTH in port declarations before declaring it (Synth 8-6901), and it is clog2(ISSUE_WIDTH + 1) = 2 while BackendTop drives 3-bit retire_count / retire_older / issue_older (clog2(WRITERS + 1)); synthesis and Verilator both truncate (Synth 8-689). Affects minstret counting only.
+- Validation: Vivado synthesis rerun to confirm the Synth 8-3848 warnings are gone (see below if recorded); hardware result pending.

@@ -41,7 +41,10 @@
 
 // Core clock in the paced UART sim (sim/uart/main.cpp cpu_hz). mtime counts
 // these cycles, so set_interval(CPU_HZ) ticks once per second.
+// Hardware builds pass the real clock, e.g. -DCPU_HZ=100000000u.
+#ifndef CPU_HZ
 #define CPU_HZ 100000u
+#endif
 
 // Counts delivered timer interrupts. One tick is one CPU cycle.
 extern volatile uint32_t seconds;

@@ -205,7 +205,12 @@ module LoadStoreUnit
         // the completion (avoids a loop through response_ready -> sent).
         wire idle = idle_lock_q && (direct_keep ? sendable1_q : sendable0_q) &&
             (awaiting0_q || (awaiting1_q && response_valid));
-        assign direct_select = idle && early_load[0];
+        // !queue_valid makes direct/queue exclusivity structural rather than
+        // relying on the precomputed sendable/awaiting flops: a direct load
+        // must never share the bus with a queued store, because the RAM
+        // writes the store into the row of request_address (the direct
+        // load's address) while bank/enable follow request_write_address.
+        assign direct_select = idle && early_load[0] && !queue_valid;
         assign direct_valid = direct_select;
     end else begin : no_direct
         assign direct_valid = 1'b0;
@@ -221,9 +226,9 @@ module LoadStoreUnit
     // always come from the queue head. Only address/size (and write) select.
     assign request_data = queue[send_head].data;
     assign request_write = !direct_valid && queue[send_head].store;
-    // direct_valid and queue_valid are exclusive (idle needs no sendable entry
-    // beyond the one being settled, and queue_valid excludes that one), so
-    // this equals request_valid && request_write without the direct terms.
+    // direct_valid and queue_valid are exclusive (direct_select includes
+    // !queue_valid), so this equals request_valid && request_write without
+    // the direct terms.
     assign request_store = queue_valid && queue[send_head].store;
     assign request_write_address = queue[send_head].address;
     assign request_mask = queue[send_head].mask;

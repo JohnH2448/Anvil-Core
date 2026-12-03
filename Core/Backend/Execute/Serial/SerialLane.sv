@@ -279,7 +279,11 @@ module SerialLane
 
     logic [31:0] csr_read, csr_source, csr_write;
     always_comb begin
-        unique case (last.csr.index)
+        // Plain case with a default assignment: the decoder leaves csr.index
+        // 'x for non-CSR ops, so synthesis may present raw values outside the
+        // enum (0x12-0x1F); a unique case would let it treat those as impossible.
+        csr_read = '0;
+        case (last.csr.index)
             MSTATUS_R: begin
                 csr_read = '0;
                 csr_read[3] = mstatus_mie;

@@ -249,8 +249,41 @@ int _mkdir(const char *path, mode_t mode)
     return -1;
 }
 
+#ifdef BAUD_DIV
+// Hardware bring-up tracing: polled raw UART writes, no stdio (usable before
+// newlib is set up and from the trap handler).
+void dbg_putc(char c)
+{
+    while (UART_TX_BUSY & 1u) {
+    }
+    UART_TX_DATA = (unsigned char)c;
+}
+void dbg_puts(const char *s)
+{
+    while (*s) dbg_putc(*s++);
+}
+void dbg_hex(unsigned long v)
+{
+    static const char hex[] = "0123456789ABCDEF";
+    for (int shift = 28; shift >= 0; shift -= 4) dbg_putc(hex[(v >> shift) & 15]);
+}
+// Runs inside __libc_init_array, before main: proves crt0 got that far.
+__attribute__((constructor)) static void dbg_constructor(void)
+{
+    UART_BAUD_DIV = BAUD_DIV;
+    dbg_puts("\r\n[ctor]\r\n");
+}
+#endif
+
 void _exit(int status)
 {
+#ifdef BAUD_DIV
+    dbg_puts("\r\nEXIT status=");
+    dbg_hex((unsigned long)status);
+    dbg_puts(" ra=");
+    dbg_hex((unsigned long)__builtin_return_address(0));
+    dbg_puts("\r\n");
+#endif
     (void)status;
     for (;;) {
     }
@@ -292,6 +325,28 @@ clock_t _times(struct tms *buffer)
 void trap_handler(unsigned long mcause, unsigned long mepc)
 {
     (void)mepc;
+#ifdef BAUD_DIV
+    // Every trap except the 1 s timer tick is logged (the timer would flood).
+    if (mcause != MCAUSE_TIMER_IRQ) {
+        dbg_puts(mcause & MCAUSE_INTERRUPT ? "\r\nIRQ" : "\r\nTRAP");
+        dbg_puts(" mcause=");
+        dbg_hex(mcause);
+        dbg_puts(" mepc=");
+        dbg_hex(mepc);
+        dbg_puts(" mstatus=");
+        dbg_hex(read_csr(mstatus));
+        dbg_puts(" mip=");
+        dbg_hex(read_csr(mip));
+        dbg_puts(" mie=");
+        dbg_hex(read_csr(mie));
+        if (mepc < RAM_END - 4) {
+            // The trapping instruction (two halfwords: may be compressed).
+            dbg_puts(" insn=");
+            dbg_hex(*(volatile uint16_t *)(mepc + 2) << 16 | *(volatile uint16_t *)mepc);
+        }
+        dbg_puts("\r\n");
+    }
+#endif
     switch (mcause) {
     case MCAUSE_SOFTWARE_IRQ:
         CLINT_MSIP = 0;

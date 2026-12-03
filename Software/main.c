@@ -344,7 +344,11 @@ static void cmd_pong(int argc, char **argv)
     while (UART_TX_BUSY & 1u) {
     }
     uint32_t saved_baud = UART_BAUD_DIV;
-    UART_BAUD_DIV = 4; // 2 works, 4 leaves sampling margin
+#ifndef BAUD_DIV
+    UART_BAUD_DIV = 4; // sim: 2 works, 4 leaves sampling margin
+#endif
+    // Hardware builds (BAUD_DIV set) keep the real baud: a frame is ~40 bytes,
+    // well within 115200 baud at 15 frames per second.
 
     // Screen: clear, hide cursor, border.
     tx_text("\x1b[2J\x1b[?25l\x1b[H");
@@ -455,8 +459,69 @@ static void run_command(char *line)
 int main(void)
 {
     char line[80];
+#ifdef BAUD_DIV
+    UART_BAUD_DIV = BAUD_DIV; // hardware builds: clock / baud (868 = 115207 baud at 100 MHz)
+    extern void dbg_puts(const char *s);
+    extern void dbg_hex(unsigned long v);
+    dbg_puts("[main]\r\n");
+    {
+        // Sub-word memory self-test (hardware bring-up): every store width at
+        // every legal offset, read back with every load width. Expected values
+        // are printed alongside; any mismatch line is marked "BAD".
+        static volatile uint32_t probe[2];
+        static const uint32_t pattern = 0x8899AABBu;
+        int bad = 0;
+        for (int off = 0; off < 4; ++off) {
+            probe[0] = pattern;
+            ((volatile uint8_t *)probe)[off] = (uint8_t)(0xC0 + off);   // sb
+            uint32_t expect = (pattern & ~(0xFFu << (8 * off))) | ((0xC0u + off) << (8 * off));
+            uint32_t got = probe[0];                                      // lw
+            if (got != expect) { dbg_puts("BAD sb off="); dbg_hex(off); dbg_puts(" got="); dbg_hex(got); dbg_puts(" want="); dbg_hex(expect); dbg_puts("\r\n"); bad = 1; }
+            uint32_t lbu = ((volatile uint8_t *)probe)[off];              // lbu
+            int32_t lb = ((volatile int8_t *)probe)[off];                 // lb
+            if (lbu != 0xC0u + off || lb != (int32_t)(int8_t)(0xC0 + off)) { dbg_puts("BAD lb/lbu off="); dbg_hex(off); dbg_puts(" lbu="); dbg_hex(lbu); dbg_puts(" lb="); dbg_hex((uint32_t)lb); dbg_puts("\r\n"); bad = 1; }
+        }
+        for (int off = 0; off < 4; off += 2) {
+            probe[0] = pattern;
+            ((volatile uint16_t *)probe)[off / 2] = (uint16_t)(0x8001 + off);  // sh
+            uint32_t expect = (pattern & ~(0xFFFFu << (8 * off))) | ((0x8001u + off) << (8 * off));
+            uint32_t got = probe[0];
+            if (got != expect) { dbg_puts("BAD sh off="); dbg_hex(off); dbg_puts(" got="); dbg_hex(got); dbg_puts(" want="); dbg_hex(expect); dbg_puts("\r\n"); bad = 1; }
+            uint32_t lhu = ((volatile uint16_t *)probe)[off / 2];          // lhu
+            int32_t lh = ((volatile int16_t *)probe)[off / 2];             // lh
+            if (lhu != 0x8001u + off || lh != (int32_t)(int16_t)(0x8001 + off)) { dbg_puts("BAD lh/lhu off="); dbg_hex(off); dbg_puts(" lhu="); dbg_hex(lhu); dbg_puts(" lh="); dbg_hex((uint32_t)lh); dbg_puts("\r\n"); bad = 1; }
+        }
+        // Back-to-back store then dependent loads of the same word (store
+        // buffer / forwarding paths).
+        probe[1] = 0x11223344u;
+        ((volatile uint8_t *)probe)[5] = 0x55;
+        uint32_t chained = probe[1];
+        if (chained != 0x11225544u) { dbg_puts("BAD chained got="); dbg_hex(chained); dbg_puts("\r\n"); bad = 1; }
+        dbg_puts(bad ? "[memtest FAILED]\r\n" : "[memtest ok]\r\n");
+        // newlib stdio state: fd numbers and flags of stdin/stdout.
+        dbg_puts("stdin _file="); dbg_hex((unsigned long)(unsigned short)stdin->_file);
+        dbg_puts(" _flags="); dbg_hex((unsigned long)(unsigned short)stdin->_flags);
+        dbg_puts(" stdout _file="); dbg_hex((unsigned long)(unsigned short)stdout->_file);
+        dbg_puts(" _flags="); dbg_hex((unsigned long)(unsigned short)stdout->_flags);
+        dbg_puts("\r\n");
+    }
+#endif
     set_interval(CPU_HZ); // one tick per second
+#ifdef BAUD_DIV
+    dbg_puts("[timer set]\r\n");
+#endif
     puts("Anvil-Core monitor. Type help.");
+#ifdef BAUD_DIV
+    dbg_puts("[puts done] stdin _file=");
+    dbg_hex((unsigned long)(unsigned short)stdin->_file);
+    dbg_puts(" _flags=");
+    dbg_hex((unsigned long)(unsigned short)stdin->_flags);
+    dbg_puts(" stdout _file=");
+    dbg_hex((unsigned long)(unsigned short)stdout->_file);
+    dbg_puts(" _flags=");
+    dbg_hex((unsigned long)(unsigned short)stdout->_flags);
+    dbg_puts("\r\n");
+#endif
     for (;;) {
         fputs("anvil> ", stdout);
         fflush(stdout);

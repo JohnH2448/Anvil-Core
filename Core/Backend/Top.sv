@@ -227,6 +227,15 @@ module BackendTop
             assign train_pht[b] = '0;
         end
     end
+    // Trap-entry skid outputs, driven in the skid block below. Declared before
+    // the lanes generate that connects them to the serial lane: a reference
+    // before the declaration made Vivado create undriven implicit nets local to
+    // lanes[0].serial_lane (Synth 8-3848), so on silicon trap entry always saw
+    // type NONE / PC 0 / no MRET / no FENCE.I (mcause = mepc = 0), while the
+    // simulator bound the module-level signals.
+    logic entry_mret, entry_fence_i;
+    Enumerations::TrapType_ entry_type;
+    logic [31:0] entry_pc, trap_target;
     for (genvar i = 0; i < N; i++) begin : lanes
         localparam int PORT = ports_before(i);
         localparam bit ACTIVE = ports_before(i+1) != PORT;
@@ -399,10 +408,8 @@ module BackendTop
         skid_mret <= serial_mret;
         skid_fence_i <= serial_fence_i;
     end
-    // One-hot select in the skid cycle.
-    logic entry_mret, entry_fence_i;
-    Enumerations::TrapType_ entry_type;
-    logic [31:0] entry_pc, trap_target;
+    // One-hot select in the skid cycle (entry_* / trap_target are declared
+    // above the lanes generate, which connects them).
     always_comb begin
         entry_mret = skid_take[SERIAL_WRITER] && skid_mret;
         entry_fence_i = skid_take[SERIAL_WRITER] && skid_fence_i;

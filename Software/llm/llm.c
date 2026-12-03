@@ -471,8 +471,13 @@ static int encode(const char *text, int len)
 
 int main(void)
 {
+#ifdef BAUD_DIV
+    UART_BAUD_DIV = BAUD_DIV; // hardware builds: clock / baud (868 = 115207 baud at 100 MHz)
+#endif
     if (VIZ) {
-        UART_BAUD_DIV = 2; // the panel is ~5 KB per layer; sim host follows the divider
+#ifndef BAUD_DIV
+        UART_BAUD_DIV = 2;
+#endif // the panel is ~5 KB per layer; sim host follows the divider
         viz_frame();
     }
     puts_raw("\r\n[stories260K on Anvil-Core] Type the start of a story and press Enter.\r\n");

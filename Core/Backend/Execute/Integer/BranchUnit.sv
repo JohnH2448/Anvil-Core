@@ -30,7 +30,12 @@ module BranchUnit
         taken_target = target_sum;
         if (operation == BR_JALR) taken_target[0] = 1'b0;
         actual_taken = 1'b0;
+        // BR_NONE (every non-branch op) is listed so the case is complete:
+        // with it missing, synthesis treats the unique case as full and may
+        // drop the actual_taken = 0 default, asserting misaligned/taken for
+        // non-branches (Verilator keeps the default; silicon need not).
         unique case (operation)
+            BR_NONE: actual_taken = 1'b0;
             BR_EQ: actual_taken = source_1 == source_2;
             BR_NE: actual_taken = source_1 != source_2;
             BR_LT: actual_taken = $signed(source_1) < $signed(source_2);
@@ -44,7 +49,7 @@ module BranchUnit
             end
         endcase
         target = taken_target;
-        misaligned = actual_taken && taken_target[0];
+        misaligned = (operation != BR_NONE) && actual_taken && taken_target[0];
         taken = actual_taken;
         // already gated by misaligned
         redirect = (operation != BR_NONE) && !misaligned &&
