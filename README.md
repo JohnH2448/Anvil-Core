@@ -80,10 +80,10 @@ Core/                                    # Main RTL Folder
 ```
 
 ## Performance
-Anvil-Core currently closes 175MHz on Artix-7 -3 in higher logical performance dual-issue configurations. Synthesis numbers are pending. The following table details logical performance across a wide parameter exploration.
+Anvil-Core currently closes 175MHz on Artix-7 -3 in higher logical performance dual-issue configurations. The following table details logical performance across a wide parameter exploration. Synthesis number sweep over each entry is pending.
 
 ## Reference
-See ``ARCHITECTURE.md`` for technical reference, design philosophy, and performance microarchitecture rationale.
+See ``ARCHITECTURE.md`` for technical reference, design philosophy, and performance microarchitecture rationale. For a detailed log of architecture progression and changes, see ``Docs/ARCHITECTURE_HISTORY.md``.
 
 ## To-Do
 - F and A backend configurations are currently unsupported. The frontend will decode them but fail at issue time. 
