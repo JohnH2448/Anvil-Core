@@ -133,3 +133,55 @@ set_output_delay -clock frontend_clk -min 0.000 [all_outputs]
 | RV32IMC | 1 | 8 | 1 | 3 | 283.61 | 3.526 | 1,831 | 1,314 |
 | RV32IC | 1 | 8 | 1 | 3 | 279.25 | 3.581 | 1,821 | 1,310 |
 
+
+## Performance
+Anvil-Core currently closes 175MHz on Artix-7 -3 in higher logical performance dual-issue configurations. The following table details logical performance across a wide parameter exploration using the compiler string GCC `-O3 -funroll-all-loops -finline-functions -finline-limit=1000 -fno-common -falign-functions=4 -falign-jumps=4 -falign-loops=4` and 10 CoreMark iterations to facilitate speculation training. Synthesis number sweep over each entry is pending.
+
+Baseline Parameter Set:
+
+- `ISSUE_WIDTH` = `2`
+- `EXECUTION_UNROLL` = `3`
+- `ENABLE_BYPASS` = `1`
+- `ENABLE_SHIFT_BYPASS` = `1`
+- `SUPPORT_MUL` = `1`
+- `SUPPORT_DIV` = `1`
+- `INTEGER_LANE_COUNT` = `2`
+- `INTEGER_LANE_CAPABILITIES` = `'{ 4'b1111, 4'b0011 }`
+- `DIVIDER_AUTO_PIPE` = `3`
+- `FETCH_WORDS` = `2`
+- `FETCH_FIFO_WORDS` = `8`
+- `ENABLE_GSHARE` = `1`
+- `GSHARE_GHR_DEPTH` = `8`
+- `GSHARE_PHT_DEPTH` = `256`
+- `ENABLE_SQUASHED_TRAINING` = `1`
+- `ENABLE_RAS` = `1`
+- `RAS_DEPTH` = `4`
+- `ENABLE_RAS_REPAIR` = `1`
+- `ENABLE_BTB` = `1`
+- `BTB_ENTRIES` = `64`
+
+| # | Configuration | Changes vs baseline | Stages | CoreMark/MHz | vs baseline | IPC | Verified |
+|---|---|---|---|---|---|---|---|
+| 1 | Baseline | - | 11 | 3.586 |  | 0.929 | PASS |
+| 2 | Scalar | `ISSUE_WIDTH=1` `INTEGER_LANES={1111}` | 11 | 2.847 | -20.6% | 0.738 | PASS |
+| 3 | Symmetric lanes | `INTEGER_LANES={1111, 1111}` | 11 | 3.586 | +0.0% | 0.929 | PASS |
+| 4 | Three integer lanes | `INTEGER_LANES={1111, 0011, 0011}` | 11 | 3.586 | +0.0% | 0.929 | PASS |
+| 5 | Single branch unit | `INTEGER_LANES={1111, 0001}` | 11 | 3.583 | -0.1% | 0.929 | PASS |
+| 6 | Unroll 1 | `EXECUTION_UNROLL=1` | 9 | 3.050 | -14.9% | 0.791 | PASS |
+| 7 | Unroll 2 | `EXECUTION_UNROLL=2` | 10 | 3.581 | -0.1% | 0.928 | PASS |
+| 8 | Unroll 6 | `EXECUTION_UNROLL=6` | 14 | 3.586 | +0.0% | 0.929 | PASS |
+| 9 | Unroll 10 | `EXECUTION_UNROLL=10` | 18 | 3.586 | +0.0% | 0.929 | PASS |
+| 10 | No ALU bypass | `ENABLE_BYPASS=0` `ENABLE_SHIFT_BYPASS=0` | 11 | 2.947 | -17.8% | 0.764 | PASS |
+| 11 | No shift bypass | `ENABLE_SHIFT_BYPASS=0` | 11 | 3.313 | -7.6% | 0.858 | PASS |
+| 12 | RV32IC (no M) | `SUPPORT_MUL=0` `SUPPORT_DIV=0` | 11 | 1.012 | -71.8% | 0.704 | PASS |
+| 13 | 1-word fetch | `FETCH_WORDS=1` | 11 | 3.069 | -14.4% | 0.796 | PASS |
+| 14 | Fetch FIFO 4 | `FETCH_FIFO_WORDS=4` | 11 | 3.108 | -13.3% | 0.805 | PASS |
+| 15 | Fetch FIFO 16 | `FETCH_FIFO_WORDS=16` | 11 | 3.521 | -1.8% | 0.912 | PASS |
+| 16 | Static prediction | `ENABLE_GSHARE=0` `ENABLE_SQUASHED_TRAINING=0` | 11 | 3.161 | -11.9% | 0.819 | PASS |
+| 17 | Large GShare | `GSHARE_GHR_DEPTH=12` `GSHARE_PHT_DEPTH=4096` | 11 | 4.059 | +13.2% | 1.052 | PASS |
+| 18 | No squashed training | `ENABLE_SQUASHED_TRAINING=0` | 11 | 3.407 | -5.0% | 0.883 | PASS |
+| 19 | No RAS | `ENABLE_RAS=0` `ENABLE_RAS_REPAIR=0` | 11 | 3.562 | -0.7% | 0.923 | PASS |
+| 20 | No BTB | `ENABLE_BTB=0` | 11 | 3.548 | -1.1% | 0.919 | PASS |
+| 21 | Minimal | `ISSUE_WIDTH=1` `EXECUTION_UNROLL=1` `INTEGER_LANES={0011}` `ENABLE_BYPASS=0` `ENABLE_SHIFT_BYPASS=0` `SUPPORT_MUL=0` `SUPPORT_DIV=0` `FETCH_WORDS=1` `FETCH_FIFO_WORDS=4` `ENABLE_GSHARE=0` `ENABLE_SQUASHED_TRAINING=0` `ENABLE_RAS=0` `ENABLE_RAS_REPAIR=0` `ENABLE_BTB=0` | 9 | 0.669 | -81.3% | 0.466 | PASS |
+| 22 | Maximal | `INTEGER_LANES={1111, 1111, 0011}` `DIVIDER_AUTO_PIPE=4` `FETCH_FIFO_WORDS=16` `GSHARE_GHR_DEPTH=12` `GSHARE_PHT_DEPTH=4096` `RAS_DEPTH=16` `BTB_ENTRIES=256` | 11 | 3.992 | +11.3% | 1.034 | PASS |
+
