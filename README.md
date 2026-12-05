@@ -80,7 +80,49 @@ Core/                                    # Main RTL Folder
 ```
 
 ## Performance
-Anvil-Core currently closes 175MHz on Artix-7 -3 in higher logical performance dual-issue configurations. The following table details logical performance across a wide parameter exploration. Synthesis number sweep over each entry is pending.
+Anvil-Core currently closes 175MHz on Artix-7 -3 in higher logical performance dual-issue configurations. The following table details logical performance across a wide parameter exploration using the compiler string GCC `-O3 -funroll-all-loops -finline-functions -finline-limit=1000 -fno-common -falign-functions=4 -falign-jumps=4 -falign-loops=4` and 10 CoreMark iterations to facilitate speculation training. Synthesis number sweep over each entry is pending.
+
+Baseline Parameter Set:
+
+- `ISSUE_WIDTH` = `2`
+- `EXECUTION_UNROLL` = `3`
+- `ENABLE_BYPASS` = `1`
+- `ENABLE_SHIFT_BYPASS` = `1`
+- `SUPPORT_MUL` = `1`
+- `SUPPORT_DIV` = `1`
+- `INTEGER_LANE_COUNT` = `2`
+- `INTEGER_LANE_CAPABILITIES` = `'{ 4'b1111, 4'b0011 }`
+- `DIVIDER_AUTO_PIPE` = `3`
+- `FETCH_WORDS` = `2`
+- `FETCH_FIFO_WORDS` = `8`
+- `ENABLE_GSHARE` = `1`
+- `GSHARE_GHR_DEPTH` = `8`
+- `GSHARE_PHT_DEPTH` = `256`
+- `ENABLE_SQUASHED_TRAINING` = `1`
+- `ENABLE_RAS` = `1`
+- `RAS_DEPTH` = `4`
+- `ENABLE_RAS_REPAIR` = `1`
+- `ENABLE_BTB` = `1`
+- `BTB_ENTRIES` = `64`
+
+| Configuration | Stages | CoreMark/MHz | vs Baseline | IPC |
+|---|---:|---:|---:|---:|
+| Standard Dual-Issue | 11 | 3.586 | — | 0.929 |
+| Standard Scalar | 11 | 2.847 | -20.6% | 0.738 |
+| Symmetric Dual Integer Lanes | 11 | 3.586 | 0.0% | 0.929 |
+| Reduced Execution Depth (1) | 9 | 3.050 | -14.9% | 0.791 |
+| Reduced Execution Depth (2) | 10 | 3.581 | -0.1% | 0.928 |
+| Extended Execution Depth (6) | 14 | 3.586 | 0.0% | 0.929 |
+| No ALU Bypass | 11 | 2.947 | -17.8% | 0.764 |
+| RV32IC Dual-Issue | 11 | 1.012 | -71.8% | 0.704 |
+| Single-Word Fetch | 11 | 3.069 | -14.4% | 0.796 |
+| Static Branch Prediction | 11 | 3.161 | -11.9% | 0.819 |
+| 4096-Entry GShare | 11 | 4.059 | +13.2% | 1.052 |
+| No Return Address Stack | 11 | 3.562 | -0.7% | 0.923 |
+| No Branch Target Buffer | 11 | 3.548 | -1.1% | 0.919 |
+| Minimal Scalar | 9 | 0.669 | -81.3% | 0.466 |
+
+All listed configurations passed benchmark verification.
 
 ## Reference
 See ``ARCHITECTURE.md`` for technical reference, design philosophy, and performance microarchitecture rationale. For a detailed log of architecture progression and changes, see ``Docs/ARCHITECTURE_HISTORY.md``.
