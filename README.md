@@ -82,30 +82,7 @@ Core/                                    # Main RTL Folder
 ## Performance
 Anvil-Core currently closes 175MHz on Artix-7 -3 in higher logical performance dual-issue configurations. The following table details logical performance across a wide parameter exploration using the compiler string GCC `-O3 -funroll-all-loops -finline-functions -finline-limit=1000 -fno-common -falign-functions=4 -falign-jumps=4 -falign-loops=4` and 10 CoreMark iterations to facilitate speculation training. Synthesis number sweep over each entry is pending.
 
-Baseline Parameter Set:
-
-- `ISSUE_WIDTH` = `2`
-- `EXECUTION_UNROLL` = `3`
-- `ENABLE_BYPASS` = `1`
-- `ENABLE_SHIFT_BYPASS` = `1`
-- `SUPPORT_MUL` = `1`
-- `SUPPORT_DIV` = `1`
-- `INTEGER_LANE_COUNT` = `2`
-- `INTEGER_LANE_CAPABILITIES` = `'{ 4'b1111, 4'b0011 }`
-- `DIVIDER_AUTO_PIPE` = `3`
-- `FETCH_WORDS` = `2`
-- `FETCH_FIFO_WORDS` = `8`
-- `ENABLE_GSHARE` = `1`
-- `GSHARE_GHR_DEPTH` = `8`
-- `GSHARE_PHT_DEPTH` = `256`
-- `ENABLE_SQUASHED_TRAINING` = `1`
-- `ENABLE_RAS` = `1`
-- `RAS_DEPTH` = `4`
-- `ENABLE_RAS_REPAIR` = `1`
-- `ENABLE_BTB` = `1`
-- `BTB_ENTRIES` = `64`
-
-| Configuration | Stages | CoreMark/MHz | vs Baseline | IPC |
+| Configuration | Stages | CoreMark/MHz | Vs Baseline | IPC |
 |---|---:|---:|---:|---:|
 | Standard Dual-Issue | 11 | 3.586 | — | 0.929 |
 | Standard Scalar | 11 | 2.847 | -20.6% | 0.738 |
