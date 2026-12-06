@@ -6,41 +6,43 @@ Anvil-Core is a high-performance, heavily parameterizable processor provided as 
 This document primarily serves to benefit the casual observer. That is, someone interested in the design for the microarchitectural specificities that allow it to function as a system. This is not an integration guide, Q/A section, or research paper. Many questions may very well be answerable in these categories through careful reading of this document, but that is not its primary reason to exist. Rather, it is a collection of how the processor works as a microarchitecture, giving insight into the design process, performance tradeoffs, decisions made, lessons learned, and data gathered. Authoring this allows myself as a designer to maintain a coherent blueprint of my own approach as well, which gets increasingly difficult to maintain internally as the design complexity increases. With that, the rest of the document will begin technical detail.
 
 ## Overall Architecture
-Anvil-Core is a strictly in-order RISC-V RV32I[M][A][F]C core with 9-18 pipeline stages depending on the chosen configuration. It can be elaborated as scalar or superscalar, and maintains the optional ISA strings M, A, and F. The following parameters correspond the main architectural leavers available to be set by the user.
-```systemverilog
-// How many instructions may issue per cycle (Max: 2)
-parameter unsigned ISSUE_WIDTH = 2;
-// How many pipeline stages the backend unrolls to (Min: 1, Max: 10)
-parameter unsigned EXECUTION_UNROLL = 3;
-// Enables ALU direct bypass to operand selection (add, sub, xor, or, and)
-parameter bit ENABLE_BYPASS = 1;
 
-// Enables the core to support RISCV multiply instructions
-parameter bit SUPPORT_MUL = 1;
-// Enables the core to support RISCV divide instructions
-parameter bit SUPPORT_DIV = 1;
-// Enables the core to support RISCV floating point instructions
-parameter bit SUPPORT_FLOAT = 0;
-// Enables the core to support RISCV atomic instructions
-parameter bit SUPPORT_ATOMIC = 0;
-```
+## Lane Model and Behavior
 
-## Lane Model
+## Producer Tracking
 
-See the [CPU stall and redirect protocol](Core/STALL_AND_REDIRECT.md) for stage-by-stage backpressure, branch recovery timing, and producer ownership across a flush.
+## Fetch Design
 
-Anvil-Core opts for a highly parameterizable backend, the crux of which being the concept of heterogenous "lane" instantiation at compile time. Long story short:
-FP lanes only forward to other FP lanes, they dynamically search for operands. No integer forwarding goes to them nor integer outputs come from them.
-Integer and memory lanes are served static tags to fetch operands from at issue time. Memory lanes broadcast ready bits, integer lanes are guarenteed ready.
-The single serial lane (lane 0) is lockstep and stalls like every other lane. It has no forwarding in or out, so its consumers and its own sources use the register file. It reads rs1 through its own RF read port. CSRRW/CSRRS/CSRRC and the immediate forms read the old value at the final slot and write on the retiring edge. Implemented CSRs:
-- mstatus: only MIE and MPIE are stored; MPP reads as M, FS reads 0.
-- mie and mip: only MSI, MTI and MEI (bits 3, 7, 11). mip is read-only to software; CoreTop's `interrupt`/`interrupt_type` pulses set its bits, and taking the interrupt clears the bit.
-- mtvec: direct mode only. mepc: bit 0 reads 0.
-- mcause: standard codes. A bus error is reported as misaligned load/store (4/6) when the access was misaligned, otherwise load/store access fault (5/7).
-- misa: a read-only constant derived from the SUPPORT_* parameters (MXL=1, plus I, C, M, and A/F when enabled).
-- mscratch is writable. FS is fixed Off in all configurations. FP instructions and FP CSR accesses raise ILLEGAL, and FP CSRs require no storage.
+## Branch Speculation
 
-Interrupts: the serial lane presents the highest-priority pending and enabled interrupt (`mip & mie & mstatus.MIE`; priority MEI, MSI, MTI) to Decode. Decode tags the oldest valid served instruction with it, which travels through the serial lane. Decode stops admitting younger instructions after a known trap or MRET until recovery. No decode hold follows a write to mie or mstatus: if an older write disables an interrupt after tagging, trap entry's re-check refetches the instruction. Trap entry selects the highest-priority source still enabled and pending. Trap entry and MRET run one cycle after the writeback trap, from per-writer trap skid buffers in BackendTop. That cycle writes mepc/mcause/mstatus/mip and drives the frontend redirect PC from flops: mtvec for a trap, mepc for MRET, or the instruction's own PC when no interrupt remains enabled and pending (refetch, no CSR change). MRET flushes at writeback like a trap but retires. mcycle/mcycleh and minstret/minstreth are spec 64-bit counters, with read-only cycle/cycleh/instret/instreth aliases. minstret counts the instructions retiring at writeback. Fetch predecodes a CSR whitelist: nonexistent CSRs and writes to read-only addresses raise `ILLEGAL`. FENCE.I flushes at writeback, retires, and refetches PC + 4. FENCE drains the same way (it orders time reads and other CSR effects against younger memory accesses); WFI is a no-op. The serial lane handles every trap discovered before issue.
+## Decode and Issue
+
+## Backend Behavior
+
+## Integer Lanes
+
+## Branch Evaluation
+
+## Multiplier Design
+
+## Divider Design
+
+## Memory Lanes and LSU
+Floating Point Support Under Construction
+
+## Atomic Microcode
+Under Construction
+
+## Serial Lanes
+
+## Floating Point Lanes
+Under Construction
+
+## Writeback and Register Files
+
+## Trap Handling
+
+
 
 ## Memory Lanes
 Memory operations, in particular loads, must be handled differently than most other instructions due to their variable latency nature. Given that the pipeline design is strictly in order, an instruction dependent on load data MUST stall itself and everything younger to prevent correctness issues. There is no replay mechanism to otherwise repair an instruction if it were to continue past its operand selection stage missing its dependency data. Additionally, even in the case where a load does not have any immediate dependencies on its result, it still must stall the pipeline to maintain in-order semantics before it commits to the register file. No younger instruction may commit to the register file until the load has completed and commit entirely. Without this, unintentional WAW among other correctness issues are possible, corrupting the register file state and breaking flush recovery. Given these invariants, the memory architecture must satisfy them in a way that preserves correctness while also minimizing backend stall cycles.
@@ -134,4 +136,56 @@ set_output_delay -clock frontend_clk -min 0.000 [all_outputs]
 | RV32IMAFC | 1 | 8 | 1 | 4 | 274.65 | 3.641 | 2,045 | 1,427 |
 | RV32IMC | 1 | 8 | 1 | 3 | 283.61 | 3.526 | 1,831 | 1,314 |
 | RV32IC | 1 | 8 | 1 | 3 | 279.25 | 3.581 | 1,821 | 1,310 |
+
+
+## Performance
+Anvil-Core currently closes 175MHz on Artix-7 -3 in higher logical performance dual-issue configurations. The following table details logical performance across a wide parameter exploration using the compiler string GCC `-O3 -funroll-all-loops -finline-functions -finline-limit=1000 -fno-common -falign-functions=4 -falign-jumps=4 -falign-loops=4` and 10 CoreMark iterations to facilitate speculation training. Synthesis number sweep over each entry is pending.
+
+Baseline Parameter Set:
+
+- `ISSUE_WIDTH` = `2`
+- `EXECUTION_UNROLL` = `3`
+- `ENABLE_BYPASS` = `1`
+- `ENABLE_SHIFT_BYPASS` = `1`
+- `SUPPORT_MUL` = `1`
+- `SUPPORT_DIV` = `1`
+- `INTEGER_LANE_COUNT` = `2`
+- `INTEGER_LANE_CAPABILITIES` = `'{ 4'b1111, 4'b0011 }`
+- `DIVIDER_AUTO_PIPE` = `3`
+- `FETCH_WORDS` = `2`
+- `FETCH_FIFO_WORDS` = `8`
+- `ENABLE_GSHARE` = `1`
+- `GSHARE_GHR_DEPTH` = `8`
+- `GSHARE_PHT_DEPTH` = `256`
+- `ENABLE_SQUASHED_TRAINING` = `1`
+- `ENABLE_RAS` = `1`
+- `RAS_DEPTH` = `4`
+- `ENABLE_RAS_REPAIR` = `1`
+- `ENABLE_BTB` = `1`
+- `BTB_ENTRIES` = `64`
+
+| # | Configuration | Changes vs baseline | Stages | CoreMark/MHz | vs baseline | IPC | Verified |
+|---|---|---|---|---|---|---|---|
+| 1 | Baseline | - | 11 | 3.586 |  | 0.929 | PASS |
+| 2 | Scalar | `ISSUE_WIDTH=1` `INTEGER_LANES={1111}` | 11 | 2.847 | -20.6% | 0.738 | PASS |
+| 3 | Symmetric lanes | `INTEGER_LANES={1111, 1111}` | 11 | 3.586 | +0.0% | 0.929 | PASS |
+| 4 | Three integer lanes | `INTEGER_LANES={1111, 0011, 0011}` | 11 | 3.586 | +0.0% | 0.929 | PASS |
+| 5 | Single branch unit | `INTEGER_LANES={1111, 0001}` | 11 | 3.583 | -0.1% | 0.929 | PASS |
+| 6 | Unroll 1 | `EXECUTION_UNROLL=1` | 9 | 3.050 | -14.9% | 0.791 | PASS |
+| 7 | Unroll 2 | `EXECUTION_UNROLL=2` | 10 | 3.581 | -0.1% | 0.928 | PASS |
+| 8 | Unroll 6 | `EXECUTION_UNROLL=6` | 14 | 3.586 | +0.0% | 0.929 | PASS |
+| 9 | Unroll 10 | `EXECUTION_UNROLL=10` | 18 | 3.586 | +0.0% | 0.929 | PASS |
+| 10 | No ALU bypass | `ENABLE_BYPASS=0` `ENABLE_SHIFT_BYPASS=0` | 11 | 2.947 | -17.8% | 0.764 | PASS |
+| 11 | No shift bypass | `ENABLE_SHIFT_BYPASS=0` | 11 | 3.313 | -7.6% | 0.858 | PASS |
+| 12 | RV32IC (no M) | `SUPPORT_MUL=0` `SUPPORT_DIV=0` | 11 | 1.012 | -71.8% | 0.704 | PASS |
+| 13 | 1-word fetch | `FETCH_WORDS=1` | 11 | 3.069 | -14.4% | 0.796 | PASS |
+| 14 | Fetch FIFO 4 | `FETCH_FIFO_WORDS=4` | 11 | 3.108 | -13.3% | 0.805 | PASS |
+| 15 | Fetch FIFO 16 | `FETCH_FIFO_WORDS=16` | 11 | 3.521 | -1.8% | 0.912 | PASS |
+| 16 | Static prediction | `ENABLE_GSHARE=0` `ENABLE_SQUASHED_TRAINING=0` | 11 | 3.161 | -11.9% | 0.819 | PASS |
+| 17 | Large GShare | `GSHARE_GHR_DEPTH=12` `GSHARE_PHT_DEPTH=4096` | 11 | 4.059 | +13.2% | 1.052 | PASS |
+| 18 | No squashed training | `ENABLE_SQUASHED_TRAINING=0` | 11 | 3.407 | -5.0% | 0.883 | PASS |
+| 19 | No RAS | `ENABLE_RAS=0` `ENABLE_RAS_REPAIR=0` | 11 | 3.562 | -0.7% | 0.923 | PASS |
+| 20 | No BTB | `ENABLE_BTB=0` | 11 | 3.548 | -1.1% | 0.919 | PASS |
+| 21 | Minimal | `ISSUE_WIDTH=1` `EXECUTION_UNROLL=1` `INTEGER_LANES={0011}` `ENABLE_BYPASS=0` `ENABLE_SHIFT_BYPASS=0` `SUPPORT_MUL=0` `SUPPORT_DIV=0` `FETCH_WORDS=1` `FETCH_FIFO_WORDS=4` `ENABLE_GSHARE=0` `ENABLE_SQUASHED_TRAINING=0` `ENABLE_RAS=0` `ENABLE_RAS_REPAIR=0` `ENABLE_BTB=0` | 9 | 0.669 | -81.3% | 0.466 | PASS |
+| 22 | Maximal | `INTEGER_LANES={1111, 1111, 0011}` `DIVIDER_AUTO_PIPE=4` `FETCH_FIFO_WORDS=16` `GSHARE_GHR_DEPTH=12` `GSHARE_PHT_DEPTH=4096` `RAS_DEPTH=16` `BTB_ENTRIES=256` | 11 | 3.992 | +11.3% | 1.034 | PASS |
 
