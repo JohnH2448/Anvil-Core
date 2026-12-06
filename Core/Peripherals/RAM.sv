@@ -88,7 +88,7 @@ module RAM
         // Write enable from the store-side address only (timing: no direct-send
         // select in front of WE).
         assign store_here = data_store && data_write_address[2 +: BANK_W] == BANK_W'(b);
-        assign fetch_here = fetch_enable && offset < BANK_W'(WINDOW);
+        assign fetch_here = fetch_enable && 32'(offset) < WINDOW;
         // Port A: fetch (read only).
         always_ff @(posedge clk) begin
             if (fetch_here) fetch_output[b] <= memory[fetch_row];
