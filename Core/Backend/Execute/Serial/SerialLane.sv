@@ -92,6 +92,12 @@ module SerialLane
     input logic trap_entry_fence_i,
     input TrapType_ trap_entry_type,
     input logic [31:0] trap_entry_pc,
+    // The same trap one cycle earlier, at the writeback trap edge (the skid's
+    // inputs): used to register trap_target candidates ahead of the skid.
+    input logic trap_edge_mret,
+    input logic trap_edge_fence_i,
+    input logic trap_edge_interrupt,
+    input logic [31:0] trap_edge_pc,
     // Frontend redirect PC for the skid cycle: mtvec (trap), mepc (MRET),
     // PC + 4 (FENCE.I), or the instruction's own PC (an interrupt no longer
     // enabled: refetch).
@@ -107,6 +113,11 @@ module SerialLane
     output logic result_trap, // Trap, MRET or FENCE.I: all flush at writeback.
     output logic result_mret, // result_trap is an MRET (it retires).
     output logic result_fence_i, // result_trap is a FENCE or FENCE.I (it retires, refetches PC + 4).
+    // Registered superset of "a valid FENCE/FENCE.I is in the final slot":
+    // set when one was in the final slot or the stage before on the previous
+    // cycle, cleared by a trap edge. BackendTop forms the drain stall from
+    // this flop and the registered LSU busy flag.
+    output logic fence_hold,
     output TrapType_ result_trap_type,
     output logic [31:0] result_pc
 );
@@ -277,39 +288,54 @@ module SerialLane
         else view_wait_q <= 1'b0;
     end
 
-    logic [31:0] csr_read, csr_source, csr_write;
+    // CSR select and write source, precomputed from the stage before the
+    // final slot (static payload; the CSR execute stage is otherwise empty).
+    // They follow the payload exactly: captured on the same !stall edges that
+    // shift decoder_payload/operand into the final slot. csr_sel is one-hot
+    // on the final slot's csr.index (all zero for a non-CSR op, whose index
+    // is 'x: the if-compares leave it zero, as the old case did). CSR values
+    // are still read live in the final slot, so writes and counters are
+    // unaffected.
+    localparam int unsigned CSR_SLOTS = 2 ** $bits(CSR_R);
+    logic [CSR_SLOTS-1:0] csr_sel;
+    logic [31:0] csr_source;
+    always_ff @(posedge clk) begin
+        if (!stall) begin
+            for (int k = 0; k < CSR_SLOTS; k++)
+                csr_sel[k] <= 1'b0;
+            for (int k = 0; k < CSR_SLOTS; k++)
+                if (decoder_payload[LAST_EXECUTION_STAGE-1].csr.index == CSR_R'(k)) csr_sel[k] <= 1'b1;
+            csr_source <= decoder_payload[LAST_EXECUTION_STAGE-1].csr.use_immediate ?
+                {27'd0, decoder_payload[LAST_EXECUTION_STAGE-1].common.immediate[4:0]} :
+                operand[LAST_EXECUTION_STAGE-1];
+        end
+    end
+
+    // One-hot AND-OR read: no index decode in the final slot.
+    logic [31:0] csr_read, csr_write;
     always_comb begin
-        // Plain case with a default assignment: the decoder leaves csr.index
-        // 'x for non-CSR ops, so synthesis may present raw values outside the
-        // enum (0x12-0x1F); a unique case would let it treat those as impossible.
-        csr_read = '0;
-        case (last.csr.index)
-            MSTATUS_R: begin
-                csr_read = '0;
-                csr_read[3] = mstatus_mie;
-                csr_read[7] = mstatus_mpie;
-                csr_read[12:11] = 2'b11;
-            end
-            MTVEC_R: csr_read = {mtvec_base, 2'b00};
-            MIP_R: csr_read = spread(mip_bits);
-            MIE_R: csr_read = spread(mie_bits);
-            MCYCLE_R: csr_read = cycle_counter[31:0];
-            MCYCLEH_R: csr_read = cycle_counter[63:32];
-            MINSTRET_R, MINSTRETH_R: csr_read = '0; // selected last (below)
-            MSCRATCH_R: csr_read = mscratch_value;
-            MEPC_R: csr_read = {mepc_value, 1'b0};
-            MCAUSE_R: csr_read = mcause_value;
-            MISA_R: csr_read = MISA_VALUE;
-            ROZ_R: csr_read = '0;
-            // FS is fixed Off and Decode traps every FP CSR access.
-            FFLAGS_R, FRM_R, FCSR_R: csr_read = '0;
-            TIME_R: csr_read = time_value[31:0];
-            TIMEH_R: csr_read = time_value[63:32];
-        endcase
-        // Registered view (see view_wait_q): read after its one stall cycle.
-        if (last.csr.index == MINSTRET_R) csr_read = instret_view_q[31:0];
-        if (last.csr.index == MINSTRETH_R) csr_read = instret_view_q[63:32];
-        csr_source = last.csr.use_immediate ? {27'd0, last.common.immediate[4:0]} : operand[LAST_EXECUTION_STAGE];
+        logic [31:0] mstatus_read;
+        mstatus_read = '0;
+        mstatus_read[3] = mstatus_mie;
+        mstatus_read[7] = mstatus_mpie;
+        mstatus_read[12:11] = 2'b11;
+        // FFLAGS/FRM/FCSR and ROZ read zero (FS is fixed Off and Decode traps
+        // every FP CSR access), so they contribute nothing.
+        csr_read = ({32{csr_sel[MSTATUS_R]}} & mstatus_read) |
+            ({32{csr_sel[MTVEC_R]}} & {mtvec_base, 2'b00}) |
+            ({32{csr_sel[MIP_R]}} & spread(mip_bits)) |
+            ({32{csr_sel[MIE_R]}} & spread(mie_bits)) |
+            ({32{csr_sel[MCYCLE_R]}} & cycle_counter[31:0]) |
+            ({32{csr_sel[MCYCLEH_R]}} & cycle_counter[63:32]) |
+            // Registered view (see view_wait_q): read after its one stall cycle.
+            ({32{csr_sel[MINSTRET_R]}} & instret_view_q[31:0]) |
+            ({32{csr_sel[MINSTRETH_R]}} & instret_view_q[63:32]) |
+            ({32{csr_sel[MSCRATCH_R]}} & mscratch_value) |
+            ({32{csr_sel[MEPC_R]}} & {mepc_value, 1'b0}) |
+            ({32{csr_sel[MCAUSE_R]}} & mcause_value) |
+            ({32{csr_sel[MISA_R]}} & MISA_VALUE) |
+            ({32{csr_sel[TIME_R]}} & time_value[31:0]) |
+            ({32{csr_sel[TIMEH_R]}} & time_value[63:32]);
         csr_write = 'x;
         unique case (last.csr.operation)
             CSR_RW: csr_write = csr_source;
@@ -324,7 +350,7 @@ module SerialLane
     wire commit = retire_edge && retire_self;
     wire csr_commit = commit && last.csr.write_enable;
     function automatic logic writes(input CSR_R index);
-        return csr_commit && last.csr.index == index;
+        return csr_commit && csr_sel[index];
     endfunction
 
     // Trap entry from the skid. An interrupt is checked again against the
@@ -377,12 +403,59 @@ module SerialLane
         endcase
     end
 
+    // Next-state values of mtvec/mepc (the CSR block below registers them).
+    // Shared with the trap-target registers so a CSR write committing on the
+    // trap edge (an older group member: csrw mtvec followed by a trapping
+    // instruction) is already seen. A CSR write's value wins over trap entry,
+    // as before.
+    logic [31:2] mtvec_next;
+    logic [31:1] mepc_next;
     always_comb begin
-        if (trap_entry_mret) trap_target = {mepc_value, 1'b0};
-        else if (trap_entry_fence_i) trap_target = trap_entry_pc + 32'd4; // FENCE.I is never compressed
-        else if (entry_interrupt && !entry_still_enabled) trap_target = trap_entry_pc;
-        else trap_target = {mtvec_base, 2'b00};
+        mtvec_next = writes(MTVEC_R) ? csr_write[31:2] : mtvec_base;
+        if (writes(MEPC_R)) mepc_next = csr_write[31:1];
+        else if (take_trap)
+            // An instruction access fault's PC is a trimmed alias of an
+            // invalid address. mepc is WARL and may hold a different invalid
+            // address instead: bit 31 is set (the device half is never
+            // executable), so mepc never names a valid RAM PC for it.
+            mepc_next = {trap_entry_pc[31] ||
+                (!entry_interrupt && trap_entry_type == INST_ACCESS_FAULT), trap_entry_pc[30:1]};
+        else mepc_next = mepc_value;
     end
+
+    // Trap target, registered at the trap edge (timing): the skid cycle only
+    // selects between two flops on the live interrupt re-check, so the target
+    // select, the FENCE.I + 4 and the skid one-hot are off the redirect path
+    // (redirect_pc feeds the BTB key and the RAM fetch-row adders).
+    //   target_vector_q   MRET: mepc; FENCE.I: PC + 4; otherwise mtvec
+    //   target_refetch_q  an interrupt entry: its own PC; otherwise the same
+    //                     as target_vector_q (the select is then a no-op)
+    // Exact at the skid: the backend is flushed at the trap edge, so nothing
+    // commits a CSR in the skid cycle, and mtvec_next/mepc_next include the
+    // write committing on the edge itself.
+    // FENCE/FENCE.I only ever trap on this lane, so its refetch PC is this
+    // lane's own final-slot PC + 4, from flops: the adder runs in parallel
+    // with the trap-edge writer select instead of after it.
+    logic [31:0] fence_target;
+    assign fence_target = last.common.pc + 32'd4; // FENCE/FENCE.I are never compressed
+    // The target registers are don't-care except on a trap edge, where
+    // retire_edge is 1, so the mtvec bypass drops retire_edge (it carries the
+    // global stall). MRET reads the mepc flop: MRET and a CSR write both need
+    // the serial lane, so no CSR commits on an MRET edge, and take_trap is
+    // false for MRET.
+    logic [31:2] target_mtvec;
+    assign target_mtvec = (retire_self && last.csr.write_enable && csr_sel[MTVEC_R]) ?
+        csr_write[31:2] : mtvec_base;
+    logic [31:0] target_vector_q, target_refetch_q;
+    always_ff @(posedge clk) begin
+        logic [31:0] vector;
+        if (trap_edge_mret) vector = {mepc_value, 1'b0};
+        else if (trap_edge_fence_i) vector = fence_target;
+        else vector = {target_mtvec, 2'b00};
+        target_vector_q <= vector;
+        target_refetch_q <= trap_edge_interrupt ? trap_edge_pc : vector;
+    end
+    assign trap_target = entry_still_enabled ? target_vector_q : target_refetch_q;
 
     // Live request, standard priority: MEI, MSI, MTI. Trap entry uses it for
     // the entry bit and mcause.
@@ -416,13 +489,9 @@ module SerialLane
             // A new external pulse wins over the clear on entry. MTIP/MSIP
             // are levels and are not touched by trap entry.
             external_pending <= (external_pending && !(take_trap && entry_bit[2])) || external_set;
+            mepc_value <= mepc_next; // trap entry or a CSR write (mepc_next)
+            mtvec_base <= mtvec_next;
             if (take_trap) begin
-                // An instruction access fault's PC is a trimmed alias of an
-                // invalid address. mepc is WARL and may hold a different invalid
-                // address instead: bit 31 is set (the device half is never
-                // executable), so mepc never names a valid RAM PC for it.
-                mepc_value <= {trap_entry_pc[31] ||
-                    (!entry_interrupt && trap_entry_type == INST_ACCESS_FAULT), trap_entry_pc[30:1]};
                 mcause_value <= entry_cause;
                 mstatus_mpie <= mstatus_mie;
                 mstatus_mie <= 1'b0;
@@ -434,8 +503,6 @@ module SerialLane
                 mstatus_mpie <= csr_write[7];
             end
             if (writes(MIE_R)) mie_bits <= gather(csr_write);
-            if (writes(MTVEC_R)) mtvec_base <= csr_write[31:2];
-            if (writes(MEPC_R)) mepc_value <= csr_write[31:1];
             if (writes(MCAUSE_R)) mcause_value <= csr_write;
             if (writes(MSCRATCH_R)) mscratch_value <= csr_write;
         end
@@ -496,6 +563,20 @@ module SerialLane
     assign result_ready = valid_payload[LAST_EXECUTION_STAGE] && last.csr.read_enable && last.common.rd_valid;
     // system.operation is legality-qualified, so a trapped packet is never MRET.
     assign result_mret = valid_payload[LAST_EXECUTION_STAGE] && last.system.operation == SYS_MRET;
+    // fence_hold: a FENCE reaches the final slot only from the final slot or
+    // the stage before, so (either of those last cycle, and no trap edge
+    // since) covers every cycle a FENCE sits in the final slot. It may also
+    // hold one cycle while the FENCE is still a stage early (accepted extra
+    // stall cycle). No serial trap can sit behind a FENCE (Decode waits for
+    // recovery after one), so the superset never blocks another serial trap.
+    always_ff @(posedge clk) begin
+        if (reset_active || trap_flush) fence_hold <= 1'b0;
+        else fence_hold <=
+            (valid_payload[LAST_EXECUTION_STAGE] &&
+             last.system.operation inside {SYS_FENCE, SYS_FENCE_I}) ||
+            (valid_payload[LAST_EXECUTION_STAGE-1] &&
+             decoder_payload[LAST_EXECUTION_STAGE-1].system.operation inside {SYS_FENCE, SYS_FENCE_I});
+    end
     assign result_fence_i = valid_payload[LAST_EXECUTION_STAGE] &&
         last.system.operation inside {SYS_FENCE, SYS_FENCE_I};
     assign result_trap = valid_payload[LAST_EXECUTION_STAGE] && trap_bit[LAST_EXECUTION_STAGE];

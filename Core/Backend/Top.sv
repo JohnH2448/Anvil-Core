@@ -9,6 +9,11 @@ module BackendTop
     input logic accept_vector [TOTAL_LANE_COUNT-1:0],
     // Registered by FrontendTop: producer slots the operand-stage packets wait on.
     input logic watch [TOTAL_LANE_COUNT-1:0][EXECUTION_UNROLL:0],
+    // Registered by FrontendTop: integer source registers per issue slot.
+    input logic [4:0] slot_rs1 [ISSUE_WIDTH-1:0],
+    input logic [4:0] slot_rs2 [ISSUE_WIDTH-1:0],
+    // Registered by FrontendTop: integer destination register per issue slot.
+    input logic [4:0] slot_rd [ISSUE_WIDTH-1:0],
     output logic stall,
     output logic redirect_fetch, redirect_taken,
     output logic [AGE_WIDTH-1:0] redirect_slot,
@@ -96,11 +101,30 @@ module BackendTop
     // Writers: every RF-reading integer/memory lane, then the serial lane.
     localparam int SERIAL_WRITER = RF_LANES;
     localparam int WRITERS = RF_LANES + 1;
-    // Two read ports per RF lane, then the serial lane's rs1 port.
-    localparam int SERIAL_READ = 2*RF_LANES;
+    // RF read ports by issue slot: port 2s+k reads slot s operand k. At most
+    // ISSUE_WIDTH instructions (2*ISSUE_WIDTH operands) issue per cycle, so
+    // per-slot ports are the minimum; each lane selects its slot by
+    // issuer_packet.input_age (a flop), which merges into the RF XOR LUT.
+    localparam int READ_PORTS = 2*ISSUE_WIDTH;
     localparam int RETIRE_WIDTH = $clog2(WRITERS + 1);
-    logic [4:0] read_addr [2*RF_LANES:0];
-    logic [31:0] read_data [2*RF_LANES:0];
+    logic [4:0] read_addr [READ_PORTS];
+    logic [31:0] read_data [READ_PORTS];
+    for (genvar s = 0; s < ISSUE_WIDTH; s++) begin : rf_slot
+        assign read_addr[2*s] = slot_rs1[s];
+        assign read_addr[2*s+1] = slot_rs2[s];
+    end
+    // Per-lane read data: the lane's issue slot. An idle lane reads garbage
+    // (its slot index is a don't-care), which validity masks downstream.
+    logic [31:0] lane_read_1 [N], lane_read_2 [N];
+    for (genvar l = 0; l < N; l++) begin : rf_lane
+        if (ISSUE_WIDTH == 1) begin : single
+            assign lane_read_1[l] = read_data[0];
+            assign lane_read_2[l] = read_data[1];
+        end else begin : by_slot
+            assign lane_read_1[l] = read_data[2*issuer_packet[l].input_age];
+            assign lane_read_2[l] = read_data[2*issuer_packet[l].input_age+1];
+        end
+    end
     logic [4:0] result_destination [WRITERS];
     logic [31:0] result_data [WRITERS];
     logic [AGE_WIDTH-1:0] result_age [WRITERS];
@@ -122,7 +146,10 @@ module BackendTop
     logic lsu_busy; // registered: LSU still holds entries
     // FENCE/FENCE.I at writeback waits (stall, no trap) until every posted
     // store has left the LSU, so the refetch and later accesses see them.
-    wire fence_drain = writer_trap[SERIAL_WRITER] && serial_fence_i && lsu_busy;
+    // Both terms are flops (serial fence_hold is a registered superset of a
+    // FENCE in the final slot), so the drain stall has no final-slot decode.
+    logic serial_fence_hold;
+    wire fence_drain = serial_fence_hold && lsu_busy;
     logic cancel_checkin;
     logic [31:0] return_data;
     logic [AGE_WIDTH-1:0] age [M];
@@ -130,19 +157,50 @@ module BackendTop
     logic [3:0] mask [M];
     logic [1:0] size [M];
 
-    IntegerFile #(.READ_PORTS(2*RF_LANES+1), .WRITE_PORTS(ISSUE_WIDTH)) integer_file (.*);
+    IntegerFile #(.READ_PORTS(READ_PORTS), .WRITE_PORTS(ISSUE_WIDTH)) integer_file (.*);
 
-    // Writeback. Lockstep puts every retiring lane in one group and writeback
-    // commits it on an advancing edge only (suppressed under stall).
+    // Writeback. Lockstep puts every retiring lane in one group.
+    // - Not stall gated: a ready final-slot result writes on every edge it
+    //   sits there, held or advancing. The XOR RF makes a repeated write
+    //   idempotent (bank_w[a] <= data ^ other banks at a, which a held group
+    //   does not change), and nothing reads a final-slot producer's rd from
+    //   the RF until it has left (read_reg_file needs index > final slot;
+    //   serial results are never forwarded and wait the same way). A held
+    //   CSR read rewrites its live value; the advancing edge writes last.
+    //   writer_trap, result_destination and result_age are static while a
+    //   group is held, so kill and WAW decisions do not change under stall.
     // - Trap kill: a writer younger than any trapping final-slot instruction
     //   never writes. Raw writer_trap is used, so a younger instruction is
-    //   killed even while the trap itself waits on older pending work.
-    // - WAW: the youngest surviving writer of an rd wins.
+    //   killed even while the trap itself waits on older pending work. A
+    //   trapping writer never writes its own rd.
+    // - WAW: an older writer is dropped while a younger same-rd writer of the
+    //   group is ready and not trapping (writer_trap is one level from flops,
+    //   in parallel with killed). killed[j] is not needed there: a group holds at most
+    //   two instructions (ISSUE_WIDTH <= 2), so the only writer older than a
+    //   younger j is i itself, and killed[j] implies writer_trap[i], which
+    //   already blocks i. This keeps the trap/kill chain out of the WAW term
+    //   (timing: write_en drives every RAM copy's WE pin).
     // - Each issue position owns its correspondingly numbered RF port.
+    if (ISSUE_WIDTH > 2) begin : wide_waw
+        initial $fatal(1, "BackendTop WAW drop assumes ISSUE_WIDTH <= 2");
+    end
     // The trap bit asserts when a final-slot instruction traps and no older
     // final-slot instruction is pending (unfinished iterating or memory
     // result), so an older unfinished result is never treated as done. It is
     // not stall gated.
+    // Same-rd flag of the two issue slots, formed from FrontendTop's slot_rd
+    // flops and carried to writeback in lockstep (like slot_rd_pipe below):
+    // the WAW drop uses this flop, not a 5-bit rd compare in the write-enable
+    // cone. Exact for ISSUE_WIDTH <= 2 (the only pair is slot 0 / slot 1;
+    // invalid slots are excluded by result_ready).
+    localparam int WAW_STAGE = EXECUTION_UNROLL + 1;
+    logic same_rd_pipe [1:WAW_STAGE];
+    always_ff @(posedge clk)
+        if (!stall) begin
+            same_rd_pipe[1] <= ISSUE_WIDTH == 2 && slot_rd[0] == slot_rd[ISSUE_WIDTH-1];
+            for (int st = 2; st <= WAW_STAGE; st++) same_rd_pipe[st] <= same_rd_pipe[st-1];
+        end
+    wire same_rd_wb = same_rd_pipe[WAW_STAGE];
     logic killed [WRITERS];
     always_comb begin
         foreach (killed[i]) begin
@@ -154,10 +212,10 @@ module BackendTop
         foreach (write_request[i]) begin
             logic older_pending;
             older_pending = 1'b0;
-            write_request[i] = result_ready[i] && !killed[i];
+            write_request[i] = result_ready[i] && !writer_trap[i] && !killed[i];
             foreach (result_ready[j]) begin
-                if (j != i && result_ready[j] && !killed[j] &&
-                    result_destination[j] == result_destination[i] && result_age[j] > result_age[i])
+                if (j != i && result_ready[j] && !writer_trap[j] &&
+                    same_rd_wb && result_age[j] > result_age[i])
                     write_request[i] = 1'b0;
                 if (j != i && result_pending[j] && result_age[j] < result_age[i])
                     older_pending = 1'b1;
@@ -201,22 +259,37 @@ module BackendTop
         end
     end
     // Ages are the original issue slots. Select the payload independently
-    // of stall, trap and WAW arbitration; those only qualify the port enable.
+    // of readiness, stall, trap and WAW arbitration; those only qualify the
+    // port enable. Ages are unique among valid final-slot writers (one
+    // lockstep group), so result_valid alone makes the select one-hot.
+    // Write addresses: port k always writes issue slot k's rd, and every lane
+    // shifts its pipeline in lockstep on !stall, so the slot rds are carried
+    // here in a matching shift register (stage 0 = FrontendTop's register,
+    // final slot = EXECUTION_UNROLL + 1). The address is a flop: no port
+    // select or result_valid in front of the XOR RF cross reads. Squashed or
+    // invalid slots carry don't-care addresses; write_en gates them.
+    localparam int WB_STAGE = EXECUTION_UNROLL + 1;
+    logic [4:0] slot_rd_pipe [ISSUE_WIDTH][1:WB_STAGE];
+    always_ff @(posedge clk)
+        if (!stall)
+            for (int k = 0; k < ISSUE_WIDTH; k++) begin
+                slot_rd_pipe[k][1] <= slot_rd[k];
+                for (int st = 2; st <= WB_STAGE; st++)
+                    slot_rd_pipe[k][st] <= slot_rd_pipe[k][st-1];
+            end
     for (genvar k = 0; k < ISSUE_WIDTH; k++) begin : wb_port
+        assign write_addr[k] = slot_rd_pipe[k][WB_STAGE];
         always_comb begin
             write_en[k] = 1'b0;
-            write_addr[k] = '0;
             write_data[k] = '0;
-            foreach (result_ready[i]) begin
-                if (result_age[i] == AGE_WIDTH'(k) && result_ready[i]) begin
-                    write_addr[k] |= result_destination[i];
+            foreach (result_valid[i]) begin
+                if (result_age[i] == AGE_WIDTH'(k) && result_valid[i]) begin
                     write_data[k] |= result_data[i];
                     write_en[k] |= write_request[i];
                 end
             end
-            // On a trap edge the group retires even under stall: the flush
-            // clears it, so older survivors must commit now.
-            write_en[k] &= !stall || trap;
+            // No stall term: see the writeback notes above (repeated writes
+            // of a held group are idempotent in the XOR RF).
         end
     end
     if (!ENABLE_GSHARE) begin : no_training
@@ -236,6 +309,27 @@ module BackendTop
     logic entry_mret, entry_fence_i;
     Enumerations::TrapType_ entry_type;
     logic [31:0] entry_pc, trap_target;
+    // The skid's inputs selected at the trap edge, so the serial lane registers
+    // trap_target ahead of the skid cycle. The targets are only used after a
+    // trap edge, so no trap term: writer_trap && !killed already marks the
+    // oldest trapping writer uniquely (don't-care when nothing traps). An MRET
+    // or FENCE on the serial writer is always its trap (result_mret and
+    // result_fence_i are valid-qualified and imply result_trap).
+    logic edge_mret, edge_fence_i, edge_interrupt;
+    logic [31:0] edge_pc;
+    always_comb begin
+        logic take;
+        edge_pc = '0;
+        edge_interrupt = 1'b0;
+        foreach (writer_trap[i]) begin
+            take = writer_trap[i] && !killed[i];
+            edge_pc |= {32{take}} & writer_pc[i];
+            edge_interrupt |= take && writer_trap_type[i] inside
+                {Enumerations::SOFTWARE_INTERRUPT, Enumerations::TIMER_INTERRUPT, Enumerations::EXTERNAL_INTERRUPT};
+        end
+        edge_mret = !killed[SERIAL_WRITER] && serial_mret;
+        edge_fence_i = !killed[SERIAL_WRITER] && serial_fence_i;
+    end
     for (genvar i = 0; i < N; i++) begin : lanes
         localparam int PORT = ports_before(i);
         localparam bit ACTIVE = ports_before(i+1) != PORT;
@@ -259,11 +353,14 @@ module BackendTop
                 .trap_flush(trap),
                 .interrupt, .interrupt_type, .interrupt_request, .time_value, .timer_pending, .software_pending,
                 .trap_entry(redirect_trap), .trap_entry_mret(entry_mret), .trap_entry_fence_i(entry_fence_i), .trap_entry_type(entry_type),
-                .trap_entry_pc(entry_pc), .trap_target,
-                .result_mret(serial_mret), .result_fence_i(serial_fence_i), .result_trap_type(writer_trap_type[SERIAL_WRITER]),
+                .trap_entry_pc(entry_pc),
+                .trap_edge_mret(edge_mret), .trap_edge_fence_i(edge_fence_i),
+                .trap_edge_interrupt(edge_interrupt), .trap_edge_pc(edge_pc),
+                .trap_target,
+                .result_mret(serial_mret), .result_fence_i(serial_fence_i), .fence_hold(serial_fence_hold), .result_trap_type(writer_trap_type[SERIAL_WRITER]),
                 .result_pc(writer_pc[SERIAL_WRITER]),
                 .redirect_taken(redirect), .redirect_age,
-                .reg_address_1(read_addr[SERIAL_READ]), .read_data_1(read_data[SERIAL_READ]),
+                .reg_address_1(), .read_data_1(lane_read_1[i]),
                 .retire_edge, .retire_self(retiring[SERIAL_WRITER]), .retire_count, .retire_older, .issue_older,
                 .result_valid(result_valid[SERIAL_WRITER]),
                 .result_data(result_data[SERIAL_WRITER]), .result_destination(result_destination[SERIAL_WRITER]),
@@ -299,8 +396,8 @@ module BackendTop
                 .result_trap(result_trap[i]), .result_trap_type(writer_trap_type[PORT]), .result_pc(writer_pc[PORT]),
                 .result_age(result_age[PORT]),
                 .result_destination(result_destination[PORT]), .result_data(result_data[PORT]),
-                .reg_address_1(read_addr[2*PORT]), .reg_address_2(read_addr[2*PORT+1]),
-                .read_data_1(read_data[2*PORT]), .read_data_2(read_data[2*PORT+1])
+                .reg_address_1(), .reg_address_2(),
+                .read_data_1(lane_read_1[i]), .read_data_2(lane_read_2[i])
             );
             assign writer_trap[PORT] = result_trap[i];
 
@@ -340,8 +437,8 @@ module BackendTop
                 .result_trap(result_trap[i]), .result_trap_type(writer_trap_type[PORT]), .result_pc(writer_pc[PORT]),
                 .result_age(result_age[PORT]),
                 .result_destination(result_destination[PORT]), .result_data(result_data[PORT]),
-                .reg_address_1(read_addr[2*PORT]), .reg_address_2(read_addr[2*PORT+1]),
-                .read_data_1(read_data[2*PORT]), .read_data_2(read_data[2*PORT+1]),
+                .reg_address_1(), .reg_address_2(),
+                .read_data_1(lane_read_1[i]), .read_data_2(lane_read_2[i]),
                 .request_valid(pending[i-MEMORY_BASE]), .request_candidate(candidate[i-MEMORY_BASE]), .request_early(early_load[i-MEMORY_BASE]), .request_present(present[i-MEMORY_BASE]), .request_age(age[i-MEMORY_BASE]),
                 .request_address(address[i-MEMORY_BASE]), .request_data(data[i-MEMORY_BASE]), .request_mask(mask[i-MEMORY_BASE]), .request_size(size[i-MEMORY_BASE]), .request_fault(fault[i-MEMORY_BASE]),
                 .wb_trap(trap), .cancel_checkin,
@@ -422,6 +519,14 @@ module BackendTop
         end
     end
     logic redirect_q [N-1:0];
+    // redirect_win_q: this lane's captured request is the oldest captured on
+    // the same edge (one-hot over lanes). Requests are only ever captured
+    // together from one lockstep group, and an older branch squashes the
+    // younger, so the oldest simultaneous request is the redirect. The age
+    // compare runs on the capture edge (ages are lane flops, compared in
+    // parallel with the late raw redirect), leaving the recovery cycle an
+    // AND-OR by flops.
+    logic redirect_win_q [N-1:0];
     logic [AGE_WIDTH-1:0] redirect_age_q [N-1:0];
     logic [31:0] redirect_pc_q [N-1:0];
     logic [RAS_RESTORE_W-1:0] redirect_ras_q [N-1:0];
@@ -430,10 +535,19 @@ module BackendTop
         any_capture = 1'b0;
         foreach (redirect[i]) any_capture |= redirect[i] && !redirect_fired[i];
     end
+    logic redirect_request [N-1:0];
+    always_comb
+        foreach (redirect_request[i])
+            // A trap edge drops every branch request; the trap recovery wins.
+            redirect_request[i] = !reset && !trap && redirect[i] && !redirect_fired[i];
     always_ff @(posedge clk) begin
         foreach (redirect_q[i]) begin
-            // A trap edge drops every branch request; the trap recovery wins.
-            redirect_q[i] <= !reset && !trap && redirect[i] && !redirect_fired[i];
+            logic older_request;
+            older_request = 1'b0;
+            foreach (redirect_request[j])
+                if (j != i && redirect_age[j] < redirect_age[i]) older_request |= redirect_request[j];
+            redirect_q[i] <= redirect_request[i];
+            redirect_win_q[i] <= redirect_request[i] && !older_request;
             redirect_fired[i] <= !reset && !trap && stall && (redirect_fired[i] || redirect[i]);
             redirect_age_q[i] <= redirect_age[i];
             redirect_pc_q[i] <= target[i];
@@ -444,17 +558,18 @@ module BackendTop
     end
 
     always_comb begin
+        // One-hot AND-OR by redirect_win_q. With no request, pc/slot are
+        // don't-cares (consumers qualify them with redirect_taken) and ras is
+        // zero (its enable bit is inside the restore word).
         redirect_taken = 1'b0;
-        redirect_slot = '1;
-        redirect_pc = 'x;
+        redirect_slot = '0;
+        redirect_pc = '0;
         redirect_ras = '0;
         foreach (redirect_q[i]) begin
-            if (redirect_q[i] && redirect_age_q[i] <= redirect_slot) begin
-                redirect_taken = 1'b1;
-                redirect_pc = redirect_pc_q[i];
-                redirect_ras = redirect_ras_q[i];
-                redirect_slot = redirect_age_q[i];
-            end
+            redirect_taken |= redirect_q[i];
+            redirect_pc |= {32{redirect_win_q[i]}} & redirect_pc_q[i];
+            redirect_ras |= {RAS_RESTORE_W{redirect_win_q[i]}} & redirect_ras_q[i];
+            redirect_slot |= {AGE_WIDTH{redirect_win_q[i]}} & redirect_age_q[i];
         end
         // The trap is the oldest event in flight; slot/advanced are unused.
         if (redirect_trap) begin

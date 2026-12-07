@@ -40,6 +40,7 @@ module CoreTop
     IssuerPacket_ issuer_packet [TOTAL_LANE_COUNT-1:0];
     logic accept_vector [TOTAL_LANE_COUNT-1:0];
     logic watch [TOTAL_LANE_COUNT-1:0][EXECUTION_UNROLL:0];
+    logic [4:0] slot_rs1 [ISSUE_WIDTH-1:0], slot_rs2 [ISSUE_WIDTH-1:0], slot_rd [ISSUE_WIDTH-1:0]; // registered per-slot RF read addresses
     logic stall, redirect_fetch, redirect_taken;
     logic [AGE_WIDTH-1:0] redirect_slot;
     logic redirect_advanced, redirect_trap, redirect_fence;
@@ -59,12 +60,12 @@ module CoreTop
         .fetch_request, .fetch_address, .fetch_data, .fetch_valid, .stall,
         .redirect_fetch, .redirect_taken, .redirect_pc, .redirect_fault, .redirect_slot, .redirect_advanced, .redirect_trap, .redirect_fence, .interrupt_request,
         .train_valid, .train_taken, .train_age, .train_pht, .redirect_ras,
-        .decoder_packet, .issuer_packet, .accept_vector, .watch
+        .decoder_packet, .issuer_packet, .accept_vector, .watch, .slot_rs1, .slot_rs2, .slot_rd
     );
 
     BackendTop backend (
         .clk, .reset, .external_stall(1'b0), .stall,
-        .decoder_packet, .issuer_packet, .accept_vector, .watch,
+        .decoder_packet, .issuer_packet, .accept_vector, .watch, .slot_rs1, .slot_rs2, .slot_rd,
         .redirect_fetch, .redirect_taken, .redirect_pc, .redirect_slot, .redirect_advanced, .redirect_trap, .redirect_fence, .result_trap(), .trap(),
         .train_valid, .train_taken, .train_age, .train_pht, .redirect_ras,
         .interrupt, .interrupt_type, .interrupt_request, .time_value, .timer_pending, .software_pending,

@@ -257,9 +257,22 @@ module LoadStoreUnit
     // Posted stores pop silently; loads complete their slot. A trap never
     // drops an entry, so no response is ever killed.
     wire pop = completed && !direct_absorb;
+    // The head's "load owned by lane i" bit is read one cycle early into a
+    // flop (timing: returned feeds the lanes' pending/early-word logic and
+    // from there forward_ready and the global stall; a DEPTH:1 read of the
+    // queue must not sit in front of it). head_load_q reads the entry that is
+    // the return head next cycle. That entry was written at least one edge
+    // earlier whenever its response can arrive, except a kept direct send,
+    // which is enqueued on the edge its response follows: direct_keep (a
+    // flop) covers it, and a direct send is always a lane-0 load.
+    Pointer return_next;
+    assign return_next = pop ? offset_pointer(return_head, 1) : return_head;
+    logic head_load_q [MEMORY_LANE_COUNT];
+    always_ff @(posedge clk)
+        foreach (head_load_q[i])
+            head_load_q[i] <= !queue[return_next].store && queue[return_next].owner == Owner'(i);
     for (genvar i = 0; i < MEMORY_LANE_COUNT; i++)
-        assign returned[i] = pop && !queue[return_head].store &&
-            queue[return_head].owner == Owner'(i);
+        assign returned[i] = pop && (head_load_q[i] || (i == 0 && direct_keep));
     assign return_data = response_data;
 
     // Occupancy (enqueue to return-head pop) for the registered full flag:
@@ -290,8 +303,14 @@ module LoadStoreUnit
             // Direct-send idle terms for the next cycle (see the direct block):
             // the same next-state values as the counters below.
             idle_lock_q <= !trap_edge && lock_timer <= 2'd1 && !locked && !(enqueue && any_fault);
-            sendable0_q <= sendable + pushes - Count'(sent_queue || direct_keep) - squashed == '0;
-            sendable1_q <= sendable + pushes - Count'(sent_queue || direct_keep) - squashed == Count'(1);
+            // Conservative: this cycle's squash (redirect, store-buffer hit,
+            // fault; late) is not subtracted, so the redirect reaches the LSU
+            // only through squashed_q. The true count is this minus squashed,
+            // so == 0 stays exact, and == 1 under direct_keep is exact too
+            // (the kept entry is pending, never squashed). A squash only
+            // costs the direct send for one cycle.
+            sendable0_q <= sendable + pushes - Count'(sent_queue || direct_keep) == '0;
+            sendable1_q <= sendable + pushes - Count'(sent_queue || direct_keep) == Count'(1);
             awaiting0_q <= awaiting_response + Count'(sent) - Count'(completed) == '0;
             awaiting1_q <= awaiting_response + Count'(sent) - Count'(completed) == Count'(1);
             awaiting_response <= awaiting_response + Count'(sent) - Count'(completed);

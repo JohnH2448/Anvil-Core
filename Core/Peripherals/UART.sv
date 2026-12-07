@@ -51,8 +51,14 @@ module UART
     logic tx_busy;
     logic rx_ready;
     logic [31:0] baud_div;
-    logic [31:0] half_baud_div;
-    assign half_baud_div = baud_div >> 1;
+    // Tick thresholds, registered from baud_div (timing: keeps the -1
+    // subtracts and the half select out of the tick compares). They lag a
+    // BAUD_DIV write by one cycle; the >= compares tolerate any change.
+    logic [31:0] full_limit, rx_half_limit;
+    always_ff @(posedge clk) begin
+        full_limit <= baud_div - 1;
+        rx_half_limit <= (baud_div >> 1) - 1;
+    end
 
     // Registered bus inputs (no reset: the core holds the bus idle in reset,
     // and reset_active covers the cycle after it).
@@ -91,7 +97,7 @@ module UART
 
     logic [31:0] tx_count;
     logic [3:0] tx_bit;
-    wire tx_tick = tx_count >= baud_div - 1; // >=: a mid-frame BAUD_DIV drop cannot strand the timer
+    wire tx_tick = tx_count >= full_limit; // >=: a mid-frame BAUD_DIV drop cannot strand the timer
     always_ff @(posedge clk) begin
         tx_count <= (tx_start || tx_tick) ? '0 : tx_count + 1;
         if (tx_start) tx_bit <= '0;
@@ -127,7 +133,8 @@ module UART
     // The start-bit check is pulled in one cycle: rx_sync_1 trails the pin by
     // one cycle more than the edge detect accounts for, so without it the
     // sample lands a cycle past mid-bit (off the end of the bit at BAUD_DIV 2).
-    wire rx_tick = rx_count >= (rx_bit == 0 ? half_baud_div - 1 : baud_div - 1);
+    // Both compares run in parallel; the flop rx_bit only selects.
+    wire rx_tick = rx_bit == 0 ? rx_count >= rx_half_limit : rx_count >= full_limit;
     wire rx_begin = !rx_busy && rx_fall;
     wire rx_done = rx_busy && rx_tick && rx_bit == 9 && rx_sync_1;
     always_ff @(posedge clk) begin

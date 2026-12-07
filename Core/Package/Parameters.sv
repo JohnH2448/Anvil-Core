@@ -5,7 +5,7 @@ package Parameters;
     // How many instructions may issue per cycle (Max: 2)
     parameter unsigned ISSUE_WIDTH = 2;
     // How many pipeline stages the backend unrolls to (Min: 1, Max: 10)
-    parameter unsigned EXECUTION_UNROLL = 3;
+    parameter unsigned EXECUTION_UNROLL = 2;
     // Enables ALU direct bypass to operand selection (add, sub, xor, or, and)
     parameter bit ENABLE_BYPASS = 1;
     // Enables shift bypass to operand selection (needs ENABLE_BYPASS)
@@ -101,7 +101,7 @@ package Parameters;
     // latency). Byte/half loads still forward from the slot a cycle later.
     // Puts BRAM/device read data -> crossbar mux -> consumer operand mux on
     // one path. Critical Path!
-    parameter bit ENABLE_EARLY_WORD_FORWARD = 1;
+    parameter bit ENABLE_EARLY_WORD_FORWARD = 1; // 3.059 -> 2.84 CoreMark
 
     // ------------------------------------------------------------ Address map
     // RAM in [0, MAX_MEMORY_ADDRESS]; devices where address[31] = 1 (CLINT at

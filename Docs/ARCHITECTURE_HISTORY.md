@@ -1,4 +1,4 @@
-# Frontend architecture and timing history
+# Architecture and timing history
 
 This document preserves the intended semantic boundaries and records why timing work crossed them. It is an architectural history, not a claim that every intermediate version was verified. The original description below is reconstructed from the design discussion; it is not a line-by-line reconstruction of a particular commit.
 
@@ -3900,3 +3900,135 @@ Validation: none. Not linted, simulated or synthesized.
 - Change (Backend/Top.sv): the declarations of entry_mret, entry_fence_i, entry_type, entry_pc, trap_target moved above the lanes generate. No logic change.
 - Related, not changed: SerialLane.sv uses its localparam RETIRE_WIDTH in port declarations before declaring it (Synth 8-6901), and it is clog2(ISSUE_WIDTH + 1) = 2 while BackendTop drives 3-bit retire_count / retire_older / issue_older (clog2(WRITERS + 1)); synthesis and Verilator both truncate (Synth 8-689). Affects minstret counting only.
 - Validation: Vivado synthesis rerun to confirm the Synth 8-3848 warnings are gone (see below if recorded); hardware result pending.
+
+
+## 2026-12-05 - RAM: fetch-port enable compare widened (FETCH_WORDS = 1, 3, 7 never fetched)
+
+- Reason: the parameter sweep (sim/sweep) found FETCH_WORDS = 1 dead: CoreMark timed out with minstret = 0 and every RISCOF test failed. RAM.sv enabled a bank's fetch port with offset < BANK_W'(WINDOW). WINDOW = FETCH_WORDS + 1 and BANKS = 2**clog2(WINDOW), so whenever WINDOW is a power of two (FETCH_WORDS = 1, 3, 7) the cast truncated WINDOW to 0, no bank ever read, fetch saw zeros (illegal instruction) and the core trapped forever, including in the handler. FETCH_WORDS = 2 (WINDOW 3, BANKS 4) was unaffected.
+- Change (Core/Peripherals/RAM.sv): fetch_here = fetch_enable && 32'(offset) < WINDOW. When WINDOW == BANKS every bank reads on every fetch, which is correct (the window covers all banks).
+- Invariant: a fetch reads exactly the FETCH_WORDS + 1 banks of its window, for every FETCH_WORDS.
+- Tradeoff: none expected; the compare is still against a constant (unmeasured).
+- Validation: Verilator sweep after the fix (CoreMark 10 iterations, GCC -O3 flag set in sim/sweep/run.py, RISCOF riscv-arch-test 3.9.1 RV32I[M]C vs Spike, mtval not compared): FETCH_WORDS = 1 runs at 3.069 CoreMark/MHz (baseline FETCH_WORDS = 2: 3.586) and passes RISCOF 92/92; the Minimal configuration (which includes FETCH_WORDS = 1) passes 84/84. FETCH_WORDS = 3/7 not tested. Not synthesized.
+
+
+## 2026-12-06 - Trap target registered at the trap edge (trap redirect timing)
+
+- Reason: worst path at 5.000 ns (Vivado, reported by the user): slack -1.034 ns, 7 logic levels (CARRY4 x3, LUT4, LUT5, LUT6 x2), route 62.8%. backend/skid_take_reg[0] -> skid one-hot entry_pc select (LUT4/LUT5) -> trap_entry_pc + 4 (FENCE.I, CARRY4) -> trap_target priority mux (LUT6) -> redirect_pc mux (LUT6, fanout 49) -> BTB key LUT-RAM address and RAM per-bank fetch_index adder (CARRY4 x2) -> RAMB36 ADDRB. The skid registered the target's inputs, but the target itself was still formed in the redirect cycle.
+- Change (Backend/Top.sv): edge_mret / edge_fence_i / edge_interrupt / edge_pc select the trapping writer at the trap edge with the same one-hot as skid_take (trap && writer_trap[i] && !killed[i]) and feed new SerialLane ports trap_edge_*.
+- Change (Execute/Serial/SerialLane.sv): target_vector_q (MRET: mepc; FENCE.I/FENCE: PC + 4; otherwise mtvec) and target_refetch_q (an interrupt entry: its own PC; otherwise equal to target_vector_q) are registered at the trap edge. In the skid cycle trap_target = entry_still_enabled ? target_vector_q : target_refetch_q, so the live interrupt re-check is kept and the redirect path is flop -> 2:1 select -> redirect_pc mux. mtvec_next / mepc_next (the CSR next-state values) are now shared combinational signals and drive both the CSR flops and the target registers, so a CSR write committing on the trap edge (an older group member, e.g. csrw mtvec followed by a trapping instruction) is seen. Write priority is unchanged (a mepc CSR write wins over trap entry).
+- Invariants: the backend is flushed at the trap edge, so no CSR commits in the skid cycle and the registered targets equal what the old skid-cycle logic computed. Trap-edge selection is the same one-hot that sets skid_take. For non-interrupt entries the final select is a no-op.
+- Tradeoff: the target select, the + 4 adder and an extra one-hot pc select now hang off the trap-edge signals (trap, killed) as register inputs, a parallel branch beside the existing skid flops; expected to be shorter than the trap -> flush fan-out (unmeasured). 64 more flops.
+- Possible next limit (not changed): redirect_pc fan-out into the BTB key LUT-RAM and the per-bank row adders in Peripherals/RAM.sv.
+- Validation: none (not simulated, not synthesized).
+
+
+## 2026-12-06 - Integer RF: XOR-coded banks replace the live-value table
+
+- Reason: the RF read path through the LVT was the worst path twice (-0.860, -0.812 ns; breakdown of the -0.812 path: rs index route 1.17 ns, LVT lookup 1.48, select fanout 1.03, bank select 0.40, operand mux 1.61). Proposal: xor_file.md (repo root).
+- Change (Backend/Support/IntegerFile.sv): one LUT-RAM bank per write port, XOR-coded. value(r) = XOR of every bank's entry r. Write port w stores write_data[w] XOR (the other banks read at write_addr[w]). Read = XOR of every bank at read_addr (one LUT per bit for two banks). LVT flops, LVT 32:1 read muxes and the per-bit bank select removed. Generic in WRITE_PORTS (each bank carries WRITE_PORTS - 1 extra read replicas at the other ports' write addresses); WRITE_PORTS = 1 degenerates to a plain bank.
+- x0: still never written, but no longer reads zero inside the RF (its entries are never defined). Every consumer already zeroes an x0 operand from the registered rs*_valid flag (RegisterSlice: rs1_used/rs2_used are false for integer x0; IntegerLane, MemoryLane and SerialLane force 0 when !rs*_valid), so the read_addr == 0 compare and its 32-bit fanout are off the read path.
+- Invariant: XOR over banks of r equals r's value, from any initial contents. Requires at most one port writing a given rd per edge (two would store d0 ^ d1 ^ old). Verified in Backend/Top.sv before the change: the WAW rule clears write_request of every older same-rd writer when a younger surviving writer is ready, and write_en[k] |= write_request[i], so the loser's enable (not just its data) is dropped. The old LVT tolerated a same-rd double write (higher port won); the XOR file does not.
+- Tradeoff: read path loses the LVT lookup and select fanout (estimated 2+ ns on that path family, unmeasured). New write-side path: result_destination mux -> other bank LUT-RAM read at the write address -> XOR -> LUT-RAM write data, plus write_data -> XOR; it ends at the LUT-RAM write-data input (more slack than the operand mux, unmeasured). The operand-mux reorder suggested in xor_file.md (RF data ahead of the same-cycle bypass and the memory early-word override) is not part of this change.
+- Validation: none (not simulated, not synthesized).
+
+
+## 2026-12-06 - Backend audit: qualifiers moved off data and out of unneeded selects
+
+- Reason: style rule from the user: validity/condition checks belong on enables, resets and mux selects, not on D values, and don't-cares should be used. Audit of the backend (Top, IntegerLane, MemoryLane, SerialLane, LoadStoreUnit, BranchUnit, ALU, Divider, IntegerFile).
+- Backend/Top.sv, trap-edge target selects: dropped trap (writer_trap && !killed already marks the oldest trapping writer uniquely; the target registers are don't-care without a trap edge) and writer_trap[SERIAL_WRITER] from edge_mret/edge_fence_i (result_mret/result_fence_i are valid-qualified and imply result_trap). Removes the trap/older_pending cone from those register inputs.
+- Backend/Top.sv, writeback ports: write_addr/write_data are selected by result_age == k && result_valid instead of && result_ready (ages are unique among valid final-slot writers of the lockstep group). result_ready stays on write_en via write_request. Keeps readiness out of the address that drives the XOR RF cross reads.
+- Support/IntegerFile.sv: write_addr != 0 removed from the bank write enable. write_en requires rd_valid, which Decode clears for integer x0 (RegisterSlice rd_written); an x0 write would be harmless (x0 is never read from the RF).
+- Integer/BranchUnit.sv: instruction-address-misaligned logic removed (misaligned port deleted). C is always present (misa.C fixed), so IALIGN = 16: JALR clears bit 0 and B/J targets are pc + even immediate, so no target is misaligned. taken_target bit 0 is now cleared unconditionally. redirect no longer checks operation != BR_NONE or !misaligned: the lane qualifies it with capability == CAP_BRU and no trap, and a CAP_BRU packet without a trap always has a real branch operation (DecoderSlice sets BR_NONE only when !ok, which traps). Shortens the redirect path.
+- Integer/IntegerLane.sv: bru_misaligned and the stage-2 MISALIGNED_INST override removed. The branch redirect condition, the divider valid_in and entering_iterative use the carried trap_bit flop instead of a 4-bit trap_type == NONE compare (identical value: trap_bit[1] is registered from trap_type != NONE, and nothing else changed trap_type after stage 1 once the misaligned override is gone). trap_bit's declaration moved ahead of every use (the generate blocks reference it; avoids the Vivado use-before-declaration implicit-net problem).
+- Memory/MemoryLane.sv: operand mux reordered like IntegerLane: the x0/unused zero applies to the RF/forward value, and rs*_valid joins the bypass select, so the late bypass and early words each pass one 2:1 (previously the zero mask came after the bypass mux). agu.data takes sb_load_data unconditionally (used only on a store-buffer hit). early_word dropped !store (a pending slot is never a store) and rd_valid (only a consumer of the slot's rd selects it).
+- Reviewed, unchanged: SerialLane operand zero (required: CSRRW with rs1 = x0 writes zero), LoadStoreUnit (control only), ALU, Divider (div-by-zero sign term is required), IntegerLane bypass/early selects (flop-only selects).
+- Behavioral change: none intended; the MISALIGNED_INST cause can no longer be produced by the backend (it was unreachable).
+- Validation: none (not simulated, not synthesized).
+
+
+## 2026-12-06 - Trap target: FENCE refetch PC from the serial lane's own PC
+
+- Reason: worst path at 5.000 ns after the XOR RF / writeback-select change and before the backend audit (Vivado, reported by the user): slack -1.230 ns, memory lane slots[3].done -> older_pending/trap (LUT4, LUT6, LUT6: ~2.3 ns incl. route) -> skid_take/edge one-hot take (LUT5, fanout 24) -> edge_pc select (LUT4, LUT5) -> trap_edge_pc + 4 (CARRY4 x4) -> vector/refetch mux (LUT6 x2) -> target_vector_q D. The trap term is already removed from the edge select by the backend audit entry (same day), which this run did not include.
+- Change (Execute/Serial/SerialLane.sv): the FENCE/FENCE.I target is last.common.pc + 4 (this lane's final-slot PC, flops) instead of trap_edge_pc + 4. Only the serial lane raises FENCE/FENCE.I, and trap_edge_fence_i implies the serial writer is the trapping one, so the values are equal whenever the FENCE target is selected. The adder now runs in parallel with the writer select; trap_edge_pc only feeds the interrupt refetch target (one 2:1 into target_refetch_q).
+- Expected path after both changes: writer_trap/killed (flops plus age compares) -> one-hot select -> 2:1 -> target registers. Unmeasured.
+- Validation: none (not simulated, not synthesized).
+
+
+## 2026-12-06 - Trap target: global stall removed from the target register inputs
+
+- Reason: worst path at 5.000 ns reported by the user (run after the backend audit and FENCE-target change): slack -0.675 ns, LSU queue[3].store -> stall (LUT6 x2, LUT5, LUT6) -> retire_edge (fanout 2450) -> writes(MEPC_R) -> mepc_next -> target_refetch_q D.
+- Change (Execute/Serial/SerialLane.sv): the target registers no longer use mepc_next/mtvec_next. MRET's vector is the mepc_value flop: MRET and a CSR write both need the serial lane, so no CSR write commits on an MRET edge, and take_trap is false for MRET. The mtvec vector uses target_mtvec, a bypass qualified by retire_self && csr.write_enable && index == MTVEC without retire_edge: the target registers are only consumed after a trap edge, where retire_edge = !stall || trap = 1. retiring (retire_self) has no stall term. Covers an older CSRW mtvec in the same group as a younger trapping memory-lane instruction (retained CSR + fresh younger packet). mepc_next/mtvec_next still drive the CSR flops unchanged.
+- Validation: none (not simulated, not synthesized).
+
+
+## 2026-12-06 - LSU: load-return qualifier registered (queue read off the stall path)
+
+- Reason: the -0.675 ns path (see the previous entry) started at LoadStoreUnit queue[3].store. Traced: memory lanes take response_valid = LSU returned = pop && !queue[return_head].store && queue[return_head].owner == i, a DEPTH:1 queue read in the response cycle. returned feeds the lane's slot completion and, with ENABLE_EARLY_WORD_FORWARD, early_word -> forward_ready_out -> BackendTop stall (watch && !forward_ready), whose fanout is ~2450. The Top comment describing the stall inputs as flops was wrong for the memory-lane forward_ready (it carries early_word).
+- Change (Execute/Memory/LoadStoreUnit.sv): head_load_q[i] registers !queue[return_next].store && owner == i, where return_next is the next cycle's return head (pop ? head + 1 : head). returned[i] = pop && (head_load_q[i] || (i == 0 && direct_keep)).
+- Invariant: a queued entry is written on edge E, becomes sendable after E, and its response arrives at least one cycle after the send, so the flop read of its slot (one cycle before the response) sees the written value. The only entry whose response follows its enqueue edge directly is a kept direct send; direct_keep (a flop) marks it, and direct sends exist only with a single memory lane and are loads, so owner 0. Absorbed direct responses are excluded by pop as before.
+- Remaining stall path: response_valid/awaiting/direct flops -> returned (1 level) -> lane pending/older_pending/early_word -> forward_ready -> watch OR -> stall fanout. Unmeasured.
+- Validation: none (not simulated, not synthesized).
+
+
+## 2026-12-06 - LSU: same-cycle squash removed from the direct-send idle precompute
+
+- Reason: worst path at 5.000 ns reported by the user (TNS improved over the previous run): slack -0.680 ns, integer lane source_2 -> BRU compare (CARRY4 x3) -> raw_train_taken/redirect -> same-group younger memory slot valid -> LSU squashed -> sendable0_q D. The LSU header states the redirect reaches the LSU only through squashed_q; the direct-send precompute broke that.
+- Change (Execute/Memory/LoadStoreUnit.sv): sendable0_q/sendable1_q no longer subtract the live squashed count. Computed count >= true count (true = computed - squashed >= 0), so sendable0_q is exact when set, and sendable1_q is only read under direct_keep, where the kept entry is pending (not squashed) and, with the single lane DIRECT_SEND requires, squashed is 0. Otherwise the flops can only read false where the exact value was true.
+- Tradeoff: a squash (redirect, store-buffer hit, fault, cancelled check-in) suppresses a direct send in the following cycle. Performance only; only with ENABLE_LSU_DIRECT_SEND and one memory lane. Unmeasured.
+- Validation: none (not simulated, not synthesized).
+
+
+## 2026-12-06 - UART: tick thresholds registered
+
+- Reason: worst path at 5.000 ns reported by the user: slack -0.782 ns, entirely in the UART: baud_div -> baud_div - 1 / (baud_div >> 1) - 1 (CARRY4 x7) -> select -> rx_count >= limit (CARRY4) -> rx_tick -> rx_done -> rx_data CE. Core paths had more slack. The UART logic was unchanged since the previous run; the path likely got worse from placement (carry chains split across rows).
+- Change (Peripherals/UART.sv): full_limit (baud_div - 1) and rx_half_limit ((baud_div >> 1) - 1) are flops recomputed every cycle from baud_div. Ticks become one compare against a flop; rx_tick evaluates both compares in parallel and the rx_bit flop selects. Thresholds lag a BAUD_DIV write by one cycle; the >= compares already tolerate a mid-frame change. Underflow for BAUD_DIV 0/1 wraps exactly as before.
+- Validation: none (not simulated, not synthesized).
+
+
+## 2026-12-06 - Serial lane: CSR select and write source predecoded one stage early
+
+- Reason: worst 20 setup paths at 5.000 ns reported by the user (first run with the new 20-path summary) were all one cone: slack -0.813 ns, serial final-slot csr.index (also rd) -> index decode (LUT5, fanout 40, 0.85 ns route) -> csr_read case mux (LUT6 x2) -> result_data -> writeback port select -> XOR RF cross-XOR -> bank write data (RAMD32 DI). The XOR RF added the port select and XOR behind result_data, which pushed the CSR read mux over.
+- Change (Execute/Serial/SerialLane.sv): csr_sel, a one-hot of the final slot's csr.index, and csr_source (immediate vs rs1 operand) are flops captured from decoder_payload[LAST_EXECUTION_STAGE-1] / operand[LAST_EXECUTION_STAGE-1] on the same !stall edges that shift the payload into the final slot. csr_read is an AND-OR of each CSR value with its select bit (zero-valued CSRs omitted); writes() and the trap-target mtvec bypass use csr_sel[...] instead of index compares. CSR state is still read live in the final slot, so CSR writes, counters and the instret view behave as before. A non-CSR op (index 'x) gives an all-zero select, as the old case gave zero.
+- Invariant: csr_sel/csr_source always describe decoder_payload[LAST_EXECUTION_STAGE] (same capture enable, no reset needed: validity is carried separately). Requires LAST_EXECUTION_STAGE >= 2 (EXECUTION_UNROLL >= 1).
+- Expected: removes the decode level and its fanout route from result_data (~0.7-1.0 ns). Unmeasured.
+- Validation: none (not simulated, not synthesized).
+
+
+## 2026-12-06 - Integer RF read ports by issue slot; writeback enable shortened
+
+- Reason: worst path at 5.000 ns reported by the user: slack -1.040 ns, memory lane final-slot canceled -> writer_trap -> killed -> write_request -> WAW drop (killed[j]) -> port select -> write_en (fanout 352) -> RAMD32 WE (setup 0.384 ns). All 20 worst paths were WE pins of this enable. WNS/TNS had worsened over several runs; TNS is dominated by one late enable failing at hundreds of RAM WE pins.
+- Port analysis (current parameters, ISSUE_WIDTH 2, 2 integer + 1 memory lane): the RF had 2*RF_LANES+1 = 7 read ports, so each of the 2 banks held 7 read copies + 1 cross copy = 8, 6 RAM32M each (6 bits per RAM32M), 96 in total. Lockstep issue reads at most 2*ISSUE_WIDTH = 4 operands per cycle.
+- Change 1 (Frontend/Dispatch/Issue.sv, Frontend/Dispatch/Top.sv, Frontend/Top.sv, Core/Top.sv, Backend/Top.sv): RF read ports are per issue slot. Issue exports slot_rs1/slot_rs2 = packets_out[s] rs fields (slot order, before the lane mux); FrontendTop registers them with the lane packets (same !stall enable, no reset); BackendTop reads port 2s+k at slot s operand k, and each lane takes read_data[2*input_age + k] (input_age is the registered issue slot, kept for the serial lane too). The lanes' reg_address outputs are unconnected. READ_PORTS = 2*ISSUE_WIDTH: copies per bank 3*ISSUE_WIDTH-1 = 5 (was 8), about 60 RAM32M (was 96), WE fanout about 220 (was 352), independent of lane count. The slot select is a 2:1 by a flop that can merge into the RF XOR LUT (2 banks x 2 slots + select = 5 inputs). Expected, unmeasured.
+- Change 2 (Backend/Top.sv): write_en has no stall term. A held group's ready results rewrite the same value each edge, which the XOR RF makes idempotent (stored = data ^ other banks at that address, unchanged while held, WAW keeps one writer per rd); no reader takes a final-slot producer's rd from the RF before it leaves. writer_trap, rd and age are static while held. A held CSR read rewrites its live value and the advancing edge writes last.
+- Change 3 (Backend/Top.sv): WAW drop no longer uses killed[j]: drop i while a younger same-rd writer j is ready and not trapping (!writer_trap[j], one level from flops). With ISSUE_WIDTH <= 2 (new $fatal), the only writer older than j is i, and killed[j] implies writer_trap[i]; write_request[i] now also requires !writer_trap[i] explicitly (the serial result_ready does not exclude its own trap). Removes the killed -> WAW chain; remaining: trap flops -> killed -> write_request -> port OR.
+- Validation: none (not simulated, not synthesized).
+
+
+## 2026-12-06 - Multiplier pass rebalanced; branch redirect select one-hot
+
+- Reason: run after the slot-indexed RF (user report): WNS -0.784 ns, TNS much lower. Top 20: 12 multiplier step-2 paths (product_vector -> compression passes 5 and 6 -> 4-row 64-bit add, CARRY4 x6 -> MULH/MUL select -> data_payload), 7 redirect-selector paths (train_age replica -> recovery-cycle age compare -> redirect_pc -> RAM ADDRB / BTB hit), 1 LSU direct_kept -> stall -> fetch fifo_head (left as is by request).
+- Change (Execute/Integer/Multiplier.sv): compression pass 5 (8 rows to 6) moved into step 1; step 1 registers six rows (384 flops, was 512); step 2 is pass 6 plus the 4-row final add. Latency and the EXECUTION_UNROLL == 1 iterating path unchanged. Step 1 gains one LUT level; none of its paths were in the top 20.
+- Change (Backend/Top.sv): redirect_win_q[i], registered on the capture edge, marks the oldest request captured on that edge (age compare of lane age flops, ANDed with the raw request). The recovery cycle is an AND-OR of redirect_pc_q/ras_q/age_q by redirect_win_q; redirect_taken = OR of redirect_q. Requests are only captured together from one lockstep group, and an older branch squashes the younger. redirect_slot/pc are don't-cares without a request (ProducerTable uses redirect_slot only under redirect_taken); ras is zero then, as before. Adds one LUT after the raw redirect into the win flops.
+- Change (Execute/Integer/IntegerLane.sv): comment only, result_ready note updated for the ungated writeback.
+- Audit (no further RTL changes): IntegerLane forward/bypass selects decode lane/index from flops in parallel with data; operand zero/override selects are flops; final-slot data is stable once result_ready under hold (iterating capture only before completion). Memory and serial results also stable under hold (serial CSR read is live; covered in the writeback entry).
+- Validation: none (not simulated, not synthesized).
+
+
+## 2026-12-06 - RF write address and WAW flag piped from issue; FENCE drain stall from flops
+
+- Reason: run after the multiplier/redirect changes (user report): WNS -0.709 ns. Worst: serial result_valid -> writeback port select -> write_addr (fanout 262) -> XOR RF cross-read address -> RAM read -> XOR -> bank DI (80% route). Also: serial rd -> WAW 5-bit compare -> write_request -> WE (-0.382); serial valid -> serial_fence_i -> fence_drain -> stall (fanout 2420) -> fetch serve registers (-0.444); frontend fetch-address/RAS/decode paths (-0.46 to -0.58).
+- Change 1 (Frontend/Dispatch/Issue.sv, Frontend/Dispatch/Top.sv, Frontend/Top.sv, Core/Top.sv, Backend/Top.sv): Issue exports slot_rd (packets_out[s].common.rd); FrontendTop registers it with the lane packets; BackendTop shifts it in slot_rd_pipe on !stall to stage EXECUTION_UNROLL + 1 and drives write_addr[k] from it. Port k always writes slot k's rd and all lanes shift in lockstep on !stall, so the flop equals the old age/valid-selected result_destination whenever write_en is set; otherwise don't-care.
+- Change 2 (Backend/Top.sv): same_rd_pipe carries slot_rd[0] == slot_rd[1] (compared on the frontend flops) to writeback; the WAW drop uses it instead of result_destination compares. Exact for ISSUE_WIDTH <= 2 (existing $fatal): the only pair is slot 0/1, and result_ready excludes slots without an rd write.
+- Change 3 (Execute/Serial/SerialLane.sv, Backend/Top.sv): fence_hold, a serial-lane flop set when a valid FENCE/FENCE.I was in the final slot or the stage before on the previous cycle, cleared by reset or a trap edge. fence_drain = fence_hold && lsu_busy (two flops). Superset of the old condition: every cycle a FENCE sits in the final slot is covered. Tradeoff accepted by the user: up to one extra stall cycle while the FENCE is still one stage early and the LSU is busy. No deadlock: loads complete and the LSU drains under stall. Decode waits for recovery after any trapping serial op, so no other serial trap can be behind a FENCE and be blocked by the superset.
+- Not changed after review: fetch-address RAM row adder (RAM.sv fetch_index; the add is already on a few bits after the address mux, and a real fix needs per-source precomputed rows in the fetch queue) and the RAS return-address adder (RAS.sv already forms PC + length per slot before the select; synthesis merged the late first-event select into the carry chain). Both left for a dedicated frontend pass.
+- Script: Synthesis/Scripts/worst_path.tcl also writes the detail of the 20 worst paths to worst_setup_paths_detail.rpt (analysis only).
+- Validation: none (not simulated, not synthesized).
+
+
+## 2026-12-06 - Implementation flow switched to maximum effort
+
+- Reason: user request ("as aggressive as they can be"). Last RuntimeOptimized run: WNS -0.533 ns, TNS about -13 ns (2 unroll, early load forward off).
+- Change (Synthesis/Scripts/common.tcl, anvil_implement; used by cpu.tcl, frontend.tcl, backend.tcl): synth_design -directive PerformanceOptimized -global_retiming on (was Default); opt_design ExploreWithRemap (was RuntimeOptimized); place_design ExtraTimingOpt (was RuntimeOptimized); post-place phys_opt_design AggressiveExplore (was AggressiveFanoutOpt); route_design AggressiveExplore -tns_cleanup (was RuntimeOptimized); new post-route phys_opt_design AggressiveExplore.
+- Tradeoffs: longer runtime (expected, unmeasured: several times longer). Global retiming may move registers across logic, so reported cell names in path reports can differ from RTL register names. Results are not comparable with earlier runs: new runs are a separate comparison series in ARCHITECTURE.md.
+- RTL unchanged; FPGA agnosticism unaffected (flow settings only).
+- Validation: none (not run).

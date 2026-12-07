@@ -217,34 +217,30 @@ module MemoryLane
     // Source Muxing
     logic [31:0] temp_source_1;
     logic [31:0] temp_source_2;
+    // Same order as IntegerLane: the x0/unused zero applies to the RF/forward
+    // value only, and rs*_valid joins the (flop-only) bypass and early selects
+    // instead of masking the data after them, so the late bypass and early
+    // words each pass a single 2:1.
+    logic [31:0] early_source_1, early_source_2;
+    logic take_bypass_1, take_bypass_2, take_early_1, take_early_2;
     always_comb begin
-        temp_source_1 = forward_data_1;
-        temp_source_2 = forward_data_2;
-        if (issuer_payload[0].read_reg_file_1) begin
-            temp_source_1 = file_data_1;
-        end
-        if (issuer_payload[0].read_reg_file_2) begin
-            temp_source_2 = file_data_2;
-        end
-        if (ENABLE_BYPASS) begin
-            if (issuer_payload[0].use_bypass_1 != '0) begin
-                temp_source_1 = bypass_data_1;
-            end
-            if (issuer_payload[0].use_bypass_2 != '0) begin
-                temp_source_2 = bypass_data_2;
-            end
-        end
+        early_source_1 = issuer_payload[0].read_reg_file_1 ? file_data_1 : forward_data_1;
+        early_source_2 = issuer_payload[0].read_reg_file_2 ? file_data_2 : forward_data_2;
         // Invalid integer sources represent x0 or an unused operand. Decode
         // leaves their register numbers unspecified; neither may read garbage.
-        if (!decoder_payload[0].common.rs1_valid) temp_source_1 = '0;
-        if (!decoder_payload[0].common.rs2_valid) temp_source_2 = '0;
+        if (!decoder_payload[0].common.rs1_valid) early_source_1 = '0;
+        if (!decoder_payload[0].common.rs2_valid) early_source_2 = '0;
+        take_bypass_1 = ENABLE_BYPASS && issuer_payload[0].use_bypass_1 != '0 &&
+            decoder_payload[0].common.rs1_valid;
+        take_bypass_2 = ENABLE_BYPASS && issuer_payload[0].use_bypass_2 != '0 &&
+            decoder_payload[0].common.rs2_valid;
         // Early word forward enters last (select from flops only).
-        if (ENABLE_EARLY_WORD_FORWARD && forward_early_1 && decoder_payload[0].common.rs1_valid &&
-            !issuer_payload[0].read_reg_file_1 && !(ENABLE_BYPASS && issuer_payload[0].use_bypass_1 != '0))
-            temp_source_1 = early_data;
-        if (ENABLE_EARLY_WORD_FORWARD && forward_early_2 && decoder_payload[0].common.rs2_valid &&
-            !issuer_payload[0].read_reg_file_2 && !(ENABLE_BYPASS && issuer_payload[0].use_bypass_2 != '0))
-            temp_source_2 = early_data;
+        take_early_1 = ENABLE_EARLY_WORD_FORWARD && forward_early_1 && decoder_payload[0].common.rs1_valid &&
+            !issuer_payload[0].read_reg_file_1 && !(ENABLE_BYPASS && issuer_payload[0].use_bypass_1 != '0);
+        take_early_2 = ENABLE_EARLY_WORD_FORWARD && forward_early_2 && decoder_payload[0].common.rs2_valid &&
+            !issuer_payload[0].read_reg_file_2 && !(ENABLE_BYPASS && issuer_payload[0].use_bypass_2 != '0);
+        temp_source_1 = take_early_1 ? early_data : take_bypass_1 ? bypass_data_1 : early_source_1;
+        temp_source_2 = take_early_2 ? early_data : take_bypass_2 ? bypass_data_2 : early_source_2;
     end
 
     // Operand Selection Stage
@@ -316,7 +312,7 @@ module MemoryLane
         agu.canceled = cancel_checkin;
         agu.ready = 1'b0;
         agu.pending = 1'b0;
-        agu.data = sb_hit ? sb_load_data : 'x;
+        agu.data = sb_load_data; // used only on a hit (otherwise the response fills it)
         agu.age = issuer_payload[1].input_age;
         agu.pc = decoder_payload[1].common.pc;
         agu.rd = decoder_payload[1].common.rd;
@@ -551,8 +547,11 @@ module MemoryLane
         // faulting load is done from the AGU, so it is never pending here.
         assign forward_data_out[i] = load_format(slots[i]);
         if (ENABLE_EARLY_WORD_FORWARD) begin : early_forward
+            // No store or rd_valid term: a pending slot is never a store
+            // (stores are done from the AGU), and only a consumer of this
+            // slot's rd ever selects it, so a load without rd is don't-care.
             wire early_word = response_valid && pending && !older_pending[i] &&
-                slots[i].size == MEM_WORD && !slots[i].store && slots[i].rd_valid;
+                slots[i].size == MEM_WORD;
             assign forward_early_out[i] = early_word;
             assign forward_ready_out[i] = slots[i].ready || early_word;
         end else begin : slot_forward

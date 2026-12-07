@@ -44,7 +44,10 @@ module DispatchTop
     output DecoderPacket_ decoder_packet [TOTAL_LANE_COUNT-1:0],
     output IssuerPacket_ issuer_packet [TOTAL_LANE_COUNT-1:0],
     output logic accept_vector [TOTAL_LANE_COUNT-1:0],
-    output logic watch [TOTAL_LANE_COUNT-1:0][EXECUTION_UNROLL:0]
+    output logic watch [TOTAL_LANE_COUNT-1:0][EXECUTION_UNROLL:0],
+    output logic [4:0] slot_rs1 [ISSUE_WIDTH-1:0],
+    output logic [4:0] slot_rs2 [ISSUE_WIDTH-1:0],
+    output logic [4:0] slot_rd [ISSUE_WIDTH-1:0]
 );
 
     DecoderPacket_ packets_out [ISSUE_WIDTH-1:0];
@@ -174,6 +177,9 @@ module DispatchTop
         .issuer_packet(issuer_packet),
         .accept_vector(accept_vector),
         .watch(watch),
+        .slot_rs1(slot_rs1),
+        .slot_rs2(slot_rs2),
+        .slot_rd(slot_rd),
         .rs1_index_in(rs1_index_out),
         .rs2_index_in(rs2_index_out),
         .rs1_lane_in(rs1_lane_out),

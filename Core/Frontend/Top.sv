@@ -41,7 +41,12 @@ module FrontendTop
     output IssuerPacket_ issuer_packet [TOTAL_LANE_COUNT-1:0],
     output logic accept_vector [TOTAL_LANE_COUNT-1:0],
     // Registered operand-wait bits per producer slot; see Issue.
-    output logic watch [TOTAL_LANE_COUNT-1:0][EXECUTION_UNROLL:0]
+    output logic watch [TOTAL_LANE_COUNT-1:0][EXECUTION_UNROLL:0],
+    // Registered per-slot integer source registers (slot order): the backend
+    // reads its RF by issue slot; lanes select by issuer_packet.input_age.
+    output logic [4:0] slot_rs1 [ISSUE_WIDTH-1:0],
+    output logic [4:0] slot_rs2 [ISSUE_WIDTH-1:0],
+    output logic [4:0] slot_rd [ISSUE_WIDTH-1:0] // per-slot rd (BackendTop pipes it to writeback)
 );
 
     // Shared packet widths come from Parameters; reject inconsistent overrides.
@@ -70,6 +75,7 @@ module FrontendTop
     IssuerPacket_ dispatch_issuer [TOTAL_LANE_COUNT-1:0];
     logic dispatch_accept [TOTAL_LANE_COUNT-1:0];
     logic dispatch_watch [TOTAL_LANE_COUNT-1:0][EXECUTION_UNROLL:0];
+    logic [4:0] dispatch_rs1 [ISSUE_WIDTH-1:0], dispatch_rs2 [ISSUE_WIDTH-1:0], dispatch_rd [ISSUE_WIDTH-1:0];
 
     logic [31:0] serve_data_reg [ISSUE_WIDTH-1:0];
     logic [4:0] serve_rs1 [ISSUE_WIDTH-1:0];
@@ -172,7 +178,10 @@ module FrontendTop
         .decoder_packet(dispatch_packet),
         .issuer_packet(dispatch_issuer),
         .accept_vector(dispatch_accept),
-        .watch(dispatch_watch)
+        .watch(dispatch_watch),
+        .slot_rs1(dispatch_rs1),
+        .slot_rs2(dispatch_rs2),
+        .slot_rd(dispatch_rd)
     );
 
     // Lane order matches Dispatch/actual backend generation: serial, integer,
@@ -266,6 +275,16 @@ module FrontendTop
             end
         end
     end
+
+    // Slot source registers: payload, captured with the lane packets (held by
+    // stall; no reset, an unaccepted slot's read data is never used).
+    always_ff @(posedge clk)
+        if (!stall)
+            for (int s = 0; s < ISSUE_WIDTH; s++) begin
+                slot_rs1[s] <= dispatch_rs1[s];
+                slot_rs2[s] <= dispatch_rs2[s];
+                slot_rd[s] <= dispatch_rd[s];
+            end
 
     // Same capture rule as accept_vector: cleared by reset and flush, held by stall.
     always_ff @(posedge clk) begin

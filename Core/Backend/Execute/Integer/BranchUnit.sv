@@ -14,7 +14,6 @@ module BranchUnit
     input logic return_imm_zero, // CHECK_RETURN: the JALR offset is zero
     output logic redirect,
     output logic [31:0] target,
-    output logic misaligned,
     output logic taken // Resolved direction (for predictor training)
 );
     // A predicted-taken JALR must also hit its target (RAS returns).
@@ -27,8 +26,11 @@ module BranchUnit
     assign target_sum = operation == BR_JALR ? source_1 + immediate : direct_target;
 
     always_comb begin
-        taken_target = target_sum;
-        if (operation == BR_JALR) taken_target[0] = 1'b0;
+        // Bit 0 cleared for every operation: JALR requires it, and B/J targets
+        // (pc + even immediate) already have it clear. With C always present
+        // (IALIGN = 16) no target can be misaligned, so there is no
+        // instruction-address-misaligned check.
+        taken_target = {target_sum[31:1], 1'b0};
         actual_taken = 1'b0;
         // BR_NONE (every non-branch op) is listed so the case is complete:
         // with it missing, synthesis treats the unique case as full and may
@@ -49,11 +51,10 @@ module BranchUnit
             end
         endcase
         target = taken_target;
-        misaligned = (operation != BR_NONE) && actual_taken && taken_target[0];
         taken = actual_taken;
-        // already gated by misaligned
-        redirect = (operation != BR_NONE) && !misaligned &&
-            (actual_taken != predicted_taken ||
+        // The lane qualifies redirect with capability == CAP_BRU and no trap,
+        // which implies operation != BR_NONE, so no operation check here.
+        redirect = (actual_taken != predicted_taken ||
              // RAS: a JALR is predicted taken only as a return. It is correct only
              // with a zero offset and rs1 == target: a plain operand equality (no
              // adder on this path).

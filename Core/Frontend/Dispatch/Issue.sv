@@ -38,6 +38,13 @@ module Issuer
     // dynamic-ready slots only (Definitions::forward_slot_dynamic). Registered
     // by FrontendTop with the lane packets; BackendTop forms stall from it.
     output logic watch [TOTAL_LANE_COUNT-1:0][EXECUTION_UNROLL:0],
+    // Per issue slot source registers, in slot order (before the lane mux).
+    // FrontendTop registers them with the lane packets; the backend reads the
+    // integer RF by slot (2*ISSUE_WIDTH read ports) and each lane selects its
+    // slot by input_age.
+    output logic [4:0] slot_rs1 [ISSUE_WIDTH-1:0],
+    output logic [4:0] slot_rs2 [ISSUE_WIDTH-1:0],
+    output logic [4:0] slot_rd [ISSUE_WIDTH-1:0], // RF write address of each slot (BackendTop pipes it)
 
     // Latched Producer Table Data from Decode
     input logic [UNROLLED_W-1:0] rs1_index_in [ISSUE_WIDTH-1:0],
@@ -333,6 +340,11 @@ module Issuer
                 end
             end
         end
+    end
+    for (genvar s = 0; s < ISSUE_WIDTH; s++) begin : slot_sources
+        assign slot_rs1[s] = packets_out[s].common.rs1;
+        assign slot_rs2[s] = packets_out[s].common.rs2;
+        assign slot_rd[s] = packets_out[s].common.rd;
     end
     for (genvar i = 0; i < TOTAL_LANE_COUNT; i++) begin : gen_lane_mux
         assign decoder_packet[i] = packets_out[index_array[i]];

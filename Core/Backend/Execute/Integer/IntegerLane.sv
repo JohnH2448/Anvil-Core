@@ -113,6 +113,10 @@ module IntegerLane
     IssuerPacket_ issuer_payload [LAST_EXECUTION_STAGE:0];
     logic [31:0] data_payload [LAST_EXECUTION_STAGE:2];
     logic valid_payload [LAST_EXECUTION_STAGE:0];
+    // trap_bit mirrors trap_type != NONE as one carried flop per stage, so
+    // trap/kill logic reads a flop instead of an enum compare. Declared here,
+    // ahead of every use (generate blocks below reference it).
+    logic trap_bit [LAST_EXECUTION_STAGE:1];
     // Forward index 1 is lane stage 2; index EXECUTION_UNROLL is the final slot.
     // Index 0 has no registered execution result; same-cycle data uses bypass.
     assign forward_data_out[0] = 'x;
@@ -357,7 +361,6 @@ module IntegerLane
     // Fall-through is local to execution; frontend next_pc is unspecified.
     logic [31:0] next_pc;
     logic [31:0] alu_result;
-    logic bru_misaligned;
     if (IS_ALU) begin : gen_alu
         logic [31:0] result, bypass_result;
         assign alu_result = result;
@@ -394,9 +397,7 @@ module IntegerLane
         logic redirect;
         logic condition;
         logic [31:0] target;
-        logic misaligned;
         logic taken;
-        assign bru_misaligned = misaligned;
         BranchUnit bru (
             .operation(decoder_payload[1].bru.operation),
             .source_1(source_1),
@@ -408,11 +409,10 @@ module IntegerLane
             .return_imm_zero(decoder_payload[1].bru.ras_imm_zero),
             .redirect(redirect),
             .target(target),
-            .misaligned(misaligned),
             .taken(taken)
         );
         assign condition = decoder_payload[1].common.capability == CAP_BRU &&
-            decoder_payload[1].common.trap_type == NONE && valid_payload[1];
+            !trap_bit[1] && valid_payload[1];
         assign redirect_taken_out = redirect && condition;
         assign redirect_age_out = issuer_payload[1].input_age;
         // A redirect means direction disagreed with prediction. A predicted
@@ -449,7 +449,6 @@ module IntegerLane
         end
     end else begin : gen_no_bru
         assign next_pc = 'x;
-        assign bru_misaligned = 1'b0;
         assign redirect_taken_out = 1'b0;
         assign redirect_age_out = 'x;
         assign redirect_pc_out = 'x;
@@ -486,7 +485,7 @@ module IntegerLane
             .flush(stage_2_flush), // In-flight redirect squashing remains lane-owned.
             .valid_in(valid_payload[1] &&
                 decoder_payload[1].common.capability == CAP_DIV &&
-                decoder_payload[1].common.trap_type == NONE),
+                !trap_bit[1]),
             .integer_payload('{source_1: source_1, source_2: source_2,
                 pc: decoder_payload[1].common.pc,
                 rd_valid: decoder_payload[1].common.rd_valid,
@@ -536,7 +535,7 @@ module IntegerLane
     // A trapped MUL/DIV never needs its result (the divider does not even
     // start one), so it must not wait in the final slot: its trap has to reach
     // writeback.
-    assign entering_iterative = decoder_payload[LAST_EXECUTION_STAGE-1].common.trap_type == NONE && (
+    assign entering_iterative = !trap_bit[LAST_EXECUTION_STAGE-1] && (
         (IS_MUL && MUL_ITERATES && decoder_payload[LAST_EXECUTION_STAGE-1].common.capability == CAP_MUL) ||
         (IS_DIV && decoder_payload[LAST_EXECUTION_STAGE-1].common.capability == CAP_DIV));
     assign forward_ready_out = final_ready_q;
@@ -579,10 +578,7 @@ module IntegerLane
         end
     end
 
-    // Standard Pipeline Progression
-    // trap_bit mirrors trap_type != NONE as one carried flop per stage, so the
-    // writeback trap/kill logic reads a flop instead of an enum compare.
-    logic trap_bit [LAST_EXECUTION_STAGE:1];
+    // Standard Pipeline Progression (trap_bit declared above).
     always_ff @(posedge clk) begin
         if (!stall) begin
             // Stage 0 is owned by the decode latch.
@@ -592,10 +588,6 @@ module IntegerLane
             end
             trap_bit[1] <= decoder_payload[0].common.trap_type != NONE;
             for (int unsigned i = 2; i <= LAST_EXECUTION_STAGE; i++) trap_bit[i] <= trap_bit[i-1];
-            if (bru_misaligned) begin
-                decoder_payload[2].common.trap_type <= MISALIGNED_INST;
-                trap_bit[2] <= 1'b1;
-            end
         end
     end
 
@@ -607,8 +599,9 @@ module IntegerLane
     assign result_valid = valid_payload[LAST_EXECUTION_STAGE];
     assign result_trap_type = decoder_payload[LAST_EXECUTION_STAGE].common.trap_type;
     assign result_pc = decoder_payload[LAST_EXECUTION_STAGE].common.pc;
-    // BackendTop qualifies the architectural write with group advance.
-    // final_ready_q keeps an unfinished iterating result out of the RF. No reader
+    // BackendTop writes a ready result on every edge it sits here (held or
+    // advancing; idempotent in the XOR RF), so result_data must be final once
+    // result_ready is set. final_ready_q keeps an unfinished iterating result out of the RF. No reader
     // can depend on it: younger consumers map rd to this slot, not the RF.
     assign result_ready = valid_payload[LAST_EXECUTION_STAGE] && final_ready_q && !result_trap &&
         decoder_payload[LAST_EXECUTION_STAGE].common.rd_valid == 1'b1;

@@ -115,22 +115,27 @@ proc anvil_final_reports {report_dir} {
     report_route_status -file [file join $report_dir route_status.rpt]
 }
 
-# Synthesis plus reduced-effort implementation with post-place fanout optimization.
-# Keep directives identical across revisions so runs stay comparable.
+# Synthesis plus maximum-effort implementation (timing-driven directives at every
+# step, global retiming, post-place and post-route physical optimization).
+# Keep directives identical across revisions so runs stay comparable; runs before
+# 2026-12-06 used RuntimeOptimized place/route and are a separate series.
 proc anvil_implement {flow top part} {
     set build [anvil_build_dir $flow]
-    synth_design -top $top -mode out_of_context -part $part -directive Default
+    synth_design -top $top -mode out_of_context -part $part -directive PerformanceOptimized -global_retiming on
     anvil_clock_source $part
     # Optional per-flow hook for constraints that need the synthesized netlist.
     if {[info procs ${flow}_post_synth] ne ""} { ${flow}_post_synth }
     write_checkpoint -force [file join $build ${flow}_synth.dcp]
-    opt_design -directive RuntimeOptimized
-    place_design -directive RuntimeOptimized
-    # Placement-aware replication of high-fanout drivers (for example the lane
+    opt_design -directive ExploreWithRemap
+    place_design -directive ExtraTimingOpt
+    # Placement-aware replication, retiming and rewiring (includes the fanout
+    # replication of high-fanout drivers, for example the lane
     # operand registers, fanout 90-180) near each consumer cluster. No RTL change.
-    phys_opt_design -directive AggressiveFanoutOpt
+    phys_opt_design -directive AggressiveExplore
     write_checkpoint -force [file join $build ${flow}_placed.dcp]
-    route_design -directive RuntimeOptimized
+    route_design -directive AggressiveExplore -tns_cleanup
+    # Post-route physical optimization on the routed design.
+    phys_opt_design -directive AggressiveExplore
     write_checkpoint -force [file join $build ${flow}_routed.dcp]
     anvil_final_reports [anvil_report_dir $flow]
     puts "Checkpoints: $build"
