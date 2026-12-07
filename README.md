@@ -80,26 +80,23 @@ Core/                                    # Main RTL Folder
 ```
 
 ## Performance
-Anvil-Core currently closes 175MHz on Artix-7 -3 in higher logical performance dual-issue configurations. The following table details logical performance across a wide parameter exploration using the compiler string GCC `-O3 -funroll-all-loops -finline-functions -finline-limit=1000 -fno-common -falign-functions=4 -falign-jumps=4 -falign-loops=4` and 10 CoreMark iterations to facilitate speculation training. Synthesis number sweep over each entry is pending.
+Anvil-Core currently closes ~195MHz on Artix-7 -3 in dual-issue configurations. The following table details logical performance across a several useful configurations. Benchmarks use the compiler string GCC `-O3 -funroll-all-loops -finline-functions -finline-limit=1000 -fno-common -falign-functions=4 -falign-jumps=4 -falign-loops=4` and 10 iterations to facilitate speculation training.
 
-| Configuration | Stages | CoreMark/MHz | Vs Baseline | IPC |
-|---|---:|---:|---:|---:|
-| Standard Dual-Issue | 11 | 3.586 | — | 0.929 |
-| Standard Scalar | 11 | 2.847 | -20.6% | 0.738 |
-| Symmetric Dual Integer Lanes | 11 | 3.586 | 0.0% | 0.929 |
-| Reduced Execution Depth (1) | 9 | 3.050 | -14.9% | 0.791 |
-| Reduced Execution Depth (2) | 10 | 3.581 | -0.1% | 0.928 |
-| Extended Execution Depth (6) | 14 | 3.586 | 0.0% | 0.929 |
-| No ALU Bypass | 11 | 2.947 | -17.8% | 0.764 |
-| RV32IC Dual-Issue | 11 | 1.012 | -71.8% | 0.704 |
-| Single-Word Fetch | 11 | 3.069 | -14.4% | 0.796 |
-| Static Branch Prediction | 11 | 3.161 | -11.9% | 0.819 |
-| 4096-Entry GShare | 11 | 4.059 | +13.2% | 1.052 |
-| No Return Address Stack | 11 | 3.562 | -0.7% | 0.923 |
-| No Branch Target Buffer | 11 | 3.548 | -1.1% | 0.919 |
-| Minimal Scalar | 9 | 0.669 | -81.3% | 0.466 |
+| Configuration | Width | Cache (I/D) | PHT Size | CoreMark/MHz | IPC | MHz | CoreMark | LUTs | BRAMs |
+|---|---:|---|---:|---:|---:|---:|---:|---:|---:|
+| Area Optimized | 1 | 4K/8K | 32K | 2.600 | 0.673 | 200.20 | 520.5 | 9,487 | 7 |
+| Single Issue | 1 | 16K/16K | 16K | 3.233 | 0.837 | 184.60 | 596.8 | 16,693 | 12 |
+| GShare Disabled | 2 | 16K/16K | Off | 3.134 | 0.811 | 193.35 | 606.0 | 18,446 | 9 |
+| Baseline | 2 | 16K/16K | 16K | 4.275 | 1.105 | 192.12 | 821.3 | 18,583 | 13 |
+| Max PHT | 2 | 16K/16K | 256K | 4.505 | 1.164 | 184.81 | 832.6 | 18,389 | 49 |
+| Pipelined Divider | 2 | 16K/16K | 16K | 4.275 | 1.105 | 195.96 | 837.7 | 17,577 | 13 |
+| Baseline | 2 | None | 16K | 4.313 | 1.117 | 194.97 | 840.9 | 16,294 | 20 |
+| Disabled RAS | 2 | 16K/16K | 16K | 4.225 | 1.093 | 200.16 | 845.7 | 17,666 | 13 |
+| Small D-Cache | 2 | 16K/4K | 16K | 4.278 | 1.106 | 197.86 | 846.4 | 17,590 | 11 |
+| Baseline | 2 | 16K/16K | 32K | 4.377 | 1.132 | 196.12 | 858.4 | 18,579 | 15 |
+| Baseline | 2 | None | 128K | 4.523 | 1.171 | 198.89 | 899.6 | 16,336 | 36 |
 
-All listed configurations passed benchmark verification.
+All listed configurations pass RISCOF and Vivado implementation flow.
 
 ## Reference
 See ``ARCHITECTURE.md`` for technical reference, design philosophy, and performance microarchitecture rationale. For a detailed log of architecture progression and changes, see ``Docs/ARCHITECTURE_HISTORY.md``.
