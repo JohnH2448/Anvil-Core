@@ -30,6 +30,10 @@ module Queue
     // Memory Response
     input logic [FETCH_WORDS*32-1:0] fetch_data,
     input logic fetch_valid,
+    // I$ miss replay (cached mode; 0 otherwise): registered, one cycle after
+    // the missed window was served. Refetch fetch_replay_pc.
+    input logic fetch_replay,
+    input logic [31:0] fetch_replay_pc,
 
     // Linear Instruction Outputs
     output logic [31:0] serve_data_reg [ISSUE_WIDTH-1:0],
@@ -554,15 +558,25 @@ module Queue
     // RAS update: the committing window's event was captured at stage_transfer.
     assign ras_commit = packet_commit;
 
+    // I$ miss replay: the window accepted last cycle was garbage. Acts only if
+    // that window was accepted (it is then in staging, younger than anything
+    // in the prediction stage or FIFO): staging is dropped and fetch restarts
+    // at fetch_replay_pc. Lowest priority: a backend redirect or a packet fix
+    // this cycle already discards staging. If the window was not accepted the
+    // queue is re-requesting it anyway.
+    logic replay_armed;
+    always_ff @(posedge clk) replay_armed <= fetch_accept;
+    wire replay = fetch_replay && replay_armed;
+
     // Staging Register to Prediction Register Transfer Gate Bit
     assign stage_transfer = fetch_staging_reg_valid &&
         (!prediction_stage_valid || packet_commit) &&
-        !(packet_commit && packet_fix) && !redirect_taken;
+        !(packet_commit && packet_fix) && !redirect_taken && !replay;
 
     // Staging Register Acceptance Gate Bit
     assign fetch_accept = fetch_valid &&
         (!fetch_staging_reg_valid || stage_transfer) &&
-        !(packet_commit && packet_fix) && !redirect_fetch;
+        !(packet_commit && packet_fix) && !redirect_fetch && !replay;
 
     // Calculates Next Address For Prefetching
     always_comb begin
@@ -578,6 +592,8 @@ module Queue
             // Registered in the staging cycle: the taken target, or (BTB steered
             // away wrongly) the sequential window.
             prefetch_pc_next = prediction_fix_pc;
+        end else if (replay) begin
+            prefetch_pc_next = fetch_pc_t'(fetch_replay_pc);
         end else if (advance) begin
             // BTB: the arriving window (prefetch_pc) ends in a taken branch.
             prefetch_pc_next = btb_hit ? steer_target :
@@ -586,7 +602,7 @@ module Queue
     end
     // The BTB steered this cycle's request (captured with the window's data).
     assign btb_steer = btb_hit && !(reset || reset_reg) && !redirect_fetch &&
-        !(packet_commit && packet_fix) &&
+        !(packet_commit && packet_fix) && !replay &&
         fetch_valid &&
         (!fetch_staging_reg_valid || !prediction_stage_valid || packet_commit);
 
@@ -613,7 +629,7 @@ module Queue
             if (redirect_fetch) real_pc <= redirect_pc;
             else if (!stall) real_pc <= real_pc + consumed_pc_step;
             // Redirects Discard Younger Staging Data
-            if (redirect_fetch || (packet_commit && packet_fix)) begin
+            if (redirect_fetch || (packet_commit && packet_fix) || replay) begin
                 staging_occupied <= 1'b0;
             end else if (fetch_accept) begin
                 fetch_staging_reg <= fetch_data;

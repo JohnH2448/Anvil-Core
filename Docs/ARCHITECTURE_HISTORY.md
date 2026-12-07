@@ -4032,3 +4032,141 @@ Validation: none. Not linted, simulated or synthesized.
 - Tradeoffs: longer runtime (expected, unmeasured: several times longer). Global retiming may move registers across logic, so reported cell names in path reports can differ from RTL register names. Results are not comparable with earlier runs: new runs are a separate comparison series in ARCHITECTURE.md.
 - RTL unchanged; FPGA agnosticism unaffected (flow settings only).
 - Validation: none (not run).
+
+
+## 2026-12-06 - Sweep overrides in the Vivado flow; design-space sweep (sim/dse)
+
+- Reason: user request to run CoreMark and implementation across most legal configurations, in parallel, on a server.
+- Change (Synthesis/Scripts/common.tcl): optional environment overrides ANVIL_PARAMETERS (Parameters.sv used instead of Core/Package/Parameters.sv in anvil_sources), ANVIL_OUT (per-run Build/ and Reports/ root; also skips anvil_clean so parallel runs do not delete each other's files) and ANVIL_THREADS (Vivado thread count). Unset, the flow is unchanged: same directives, sources, directories and cleanup.
+- New: sim/dse/space.py (axes, canonical folding of ignored settings, legality mirroring the RTL $fatal checks), sim/dse/dse.py (generate/run/collect; CoreMark and synthesis pools in parallel, resumable, shardable; results.csv with a Pareto summary), sim/dse/setup-server.sh, sim/dse/README.md.
+- Fmax in results.csv is an estimate (1000 / (period - WNS)) from one implementation at the target period, not a measured Fmax.
+- RTL unchanged.
+- Validation: report parsers checked against Synthesis/Reports/backend; one CoreMark configuration (the baseline, id 7098901835) run end to end through dse.py: 3.581 CoreMark/MHz, about 30 s. Synthesis stage not run through dse.py yet.
+
+
+## 2026-12-06 - Implementation flow reverted to reduced effort
+
+- Reason: user request; the maximum-effort flow entry above is reverted.
+- Change (Synthesis/Scripts/common.tcl, anvil_implement): back to synth_design Default, opt_design/place_design/route_design RuntimeOptimized, post-place phys_opt_design AggressiveFanoutOpt, no post-route phys_opt_design. The ANVIL_* sweep overrides stay.
+- Runs from here continue the original comparison series. A run started while the maximum-effort flow was in place used those directives (Tcl is read at start).
+- Validation: none.
+
+
+## 2026-12-06 - Maximum-effort flow as an opt-in (ANVIL_EFFORT=high); sweep default
+
+- Reason: user request: local runs stay reduced effort, server sweeps use maximum effort.
+- Change (Synthesis/Scripts/common.tcl): anvil_implement_high holds the maximum-effort directives from the earlier entry (PerformanceOptimized + global retiming, ExploreWithRemap, ExtraTimingOpt, AggressiveExplore phys_opt post-place and post-route, AggressiveExplore route with -tns_cleanup). anvil_implement calls it when ANVIL_EFFORT=high; otherwise the reduced-effort flow is unchanged. sim/dse/dse.py sets ANVIL_EFFORT=high by default (--effort normal for the reduced flow) and records the effort per run.
+- Measured (user report, the run started under the maximum-effort flow, before the revert): about 191 MHz at the 5 ns target, not closed. Report details not recorded here.
+- Validation: none (Tcl not run since the change).
+
+
+## 2026-12-06 - RISCOF as a sweep stage
+
+- Reason: user request to verify every swept configuration alongside CoreMark and synthesis.
+- Change (sim/dse/dse.py, README.md): third parallel stage running riscof/run.sh per configuration (own RISCOF_HOME, shared arch-test clone, PARAMETERS = the run's file); riscof.json with pass/fail counts, report kept on failure; default stages coremark,synth,riscof; collect adds riscof_* columns, lists failures and excludes them from the Pareto front.
+- Validation: baseline configuration (id 7098901835) through the stage: 92/92 passed, about 40 s with 16 jobs. User reports a passing RISCOF run on the current RTL.
+
+
+## 2026-12-06 - GShare PHT in block RAM (GSHARE_PHT_BRAM)
+
+- Reason: the CoreMark/MHz vs PHT curve (Docs/gshare_per_pht.png) keeps rising to 16K entries; distributed RAM at 4K+ entries would replicate the table per read port and add a deep read mux to the fetch prediction path. User request, with timing as the priority.
+- New parameter GSHARE_PHT_BRAM (Core/Package/Parameters.sv, Cmod/Parameters.sv), default 1. 0 elaborates the previous distributed-RAM GShare, behavior unchanged.
+- Fetch read (Fetch/GShare.sv, Fetch/Top.sv): index = {row, pos}; pos = the halfword's position in its aligned FETCH_SLOTS-halfword group, row = the group address XOR history_row. FETCH_SLOTS banks (bank b = position b of every row) all read one row, addressed by this cycle's fetch request (req_address, the fetch RAM address, new GShare input request_pc) XOR history_row. The fetch RAM answers the next cycle and response_pc_reg <= req_address unconditionally, so the counters arrive with the fetch data, in the cycle the LUT version read its table; they go through a flop-selected 1-of-FETCH_SLOTS position mux into early_taken / early_index (unchanged downstream: staging, partial capture, FIFO carry, training index).
+- history_row = fold of the GHR to the row width, registered with the GHR from its next value (no added lag beyond the existing one-cycle-older early read). The request address sees one XOR before the BRAM address pins, versus the fetch RAM's row adder on the same net.
+- Hash tradeoff: a slot past the end of its aligned group (unaligned window) reads its position in the window's base row, so one PC can use two entries depending on window alignment. The index is carried with the branch and trained as read, so this costs capacity, not correctness; it avoids an adder on the request address.
+- Training: one full-depth BRAM copy per BRU lane, read with train_pht (a BackendTop flop); training gains one stage before stage A. Every write goes to all copies (fetch bank selected by pos), so copies stay identical. Read-during-write is never relied on: fetch reads are hints; a training read is overridden by the write committed on the same edge (registered w_prev), then by the write queue and stage B, newest first. The forwarded value is resolved from flops and enters as one 2:1 select after the BRAM data (also applied to the LUT version: same result, restructured).
+- Storage (expected, unmeasured): FETCH_SLOTS banks of DEPTH/FETCH_SLOTS x 2 bits plus BRU_LANE_COUNT tables of DEPTH x 2 bits; 16K entries with 4 slots and 2 BRU lanes = 4 x 8 Kb + 2 x 32 Kb.
+- Constraints: GSHARE_PHT_BRAM needs FETCH_WORDS a power of two and GSHARE_PHT_DEPTH >= 4 * FETCH_WORDS ($fatal).
+- Validation: Verilator lint of SystemTop clean (no new warnings). Not simulated, not synthesized; CoreMark/RISCOF not run.
+
+
+## 2026-12-06 - GShare PHT depth derived from GHR depth
+
+- Reason: user request: one supported width; no separate PHT depth.
+- Change: GSHARE_PHT_DEPTH removed from Core/Package/Parameters.sv and Cmod/Parameters.sv; DerivedParameters defines GSHARE_PHT_DEPTH = 2^GSHARE_GHR_DEPTH and PHT_INDEX_W = GSHARE_GHR_DEPTH. GShare.sv: index width = GSHARE_GHR_DEPTH (the LUT version's fold is now the identity, the full GHR XORs the PC bits); checks are GSHARE_GHR_DEPTH 2..20 and, for GSHARE_PHT_BRAM, GSHARE_GHR_DEPTH > log2(2 * FETCH_WORDS) (the BRAM row fold still folds the GHR into the row bits). Ports sized by GSHARE_GHR_DEPTH.
+- Behavior: the current parameters (GHR 8, PHT 256) are unchanged. Earlier configurations with PHT != 2^GHR (for example GHR 12 with PHT 256) can no longer be expressed. The earlier PHT sweep (sim/sweep/gshare.py) already used PHT = 2^GHR.
+- Scripts: sim/dse/space.py gshare axis is now GHR 8/10/12/13/14 (PHT 256..16K); sim/sweep/run.py and gshare.py no longer set GSHARE_PHT_DEPTH. ARCHITECTURE.md still lists GSHARE_PHT_DEPTH in its older sweep table (user-maintained, historical).
+- Validation: Verilator lint of SystemTop clean. Not simulated or synthesized.
+
+
+## 2026-12-06 - Store buffer removed
+
+- Reason: user request. It was off in the current configuration (ENABLE_STORE_BUFFER = 0) and its removal simplifies the memory lane ahead of the cache work.
+- Change: ENABLE_STORE_BUFFER and STORE_BUFFER_DEPTH removed from Core/Package/Parameters.sv and Cmod/Parameters.sv. Execute/Memory/MemoryLane.sv: the store_buffer generate block (entries, pending insert/invalidate stage, hit match) and sb_hit/sb_load_data removed; agu.done = cancel_checkin || agu.store || agu_fault; agu.data is don't-care at the AGU (always filled by the response); request_valid = agu.valid && !agu_fault. LoadStoreUnit.sv: comments only (no store-buffer hit case). sim/dse/space.py: store_buffer axis removed.
+- Invariants: with the buffer disabled the removed logic was already constant (sb_hit = 0), so the current configuration's behavior is unchanged. Every load now goes to the bus; stores were already posted.
+- Validation: Verilator lint of SystemTop clean. Not simulated or synthesized.
+
+
+## 2026-12-06 - Cache shells and parameters (no cache logic)
+
+- Reason: user request: I$ and D$ shells, one cache enable, power-of-two sizes, a cached and an uncached crossbar, one external 32-bit bus per cache; mostly notes for discussion.
+- New parameters (Core/Package/Parameters.sv, Cmod/Parameters.sv): ENABLE_CACHES (single switch for both caches, default 0), ICACHE_BYTES, DCACHE_BYTES (powers of two, 8192), CACHE_LINE_WORDS (8; added so the shells have a geometry).
+- New shells (ports, notes, outputs tied off; not in any build file list): Core/Peripherals/ICache.sv, DCache.sv, MemoryCrossbar.sv, DeviceCrossbar.sv. Plan, timing rules and open issues in Docs/CACHES.md.
+- Agreed behaviour recorded there: address[31] = 0 cached scratchpad region, address[31] = 1 uncached device memory/flash; I$ and D$ non-coherent, FENCE.I the only sync; D$ write-back write-allocate, stall on miss, single-cycle pipelined hits; device ops win over write-back, D$ wins over I$.
+- Issues raised for discussion: FENCE.I must clean the write-back D$ before invalidating the I$; the data bus's fixed one-cycle latency assumption; direct-send loads must not start refills; the store-hit write needs a one-entry pending write with forwarding.
+- SystemTop.sv: $fatal when ENABLE_CACHES = 1 (not implemented). With 0 the design is unchanged.
+- Validation: Verilator lint of each shell and of SystemTop clean. No simulation or synthesis.
+
+
+## 2026-12-06 - Cache shells restructured: one crossbar per configuration, write-through D$ with store FIFO
+
+- Reason: user clarifications on the previous entry's shells.
+- Crossbars: Core/Peripherals/MemoryCrossbar.sv and DeviceCrossbar.sv (previous entry, never committed) removed. New CachedCrossbar.sv is the crossbar for ENABLE_CACHES = 1: inputs are the I$ and D$ buses as single streams, D$ wins (background drains included), routes address[31] = 0 to the external memory bus and the device half to CLINT/UART as Crossbar.sv does. Crossbar.sv stays the uncached configuration's crossbar.
+- D$ policy (DCache.sv notes): write-through, no write-allocate, store FIFO (new parameter STORE_FIFO_DEPTH = 4 in Core/Package/Parameters.sv and Cmod/Parameters.sv). Stores never miss from the LSU's view unless the FIFO is full; a store writes the data array unconditionally and clears the line's valid on a tag mismatch (victims are clean). Device loads and stores bypass the FIFO. All bus priority inside the D$: device op, full-FIFO drain, refill (after draining the FIFO: refill ordering hazard), background drain. FENCE/FENCE.I drain the FIFO through a registered drain_request/drain_done handshake; FENCE.I then flushes the I$ with its redirect.
+- LSU review (LoadStoreUnit.sv): the bus already has valid/ready and in-order responses; every request including stores needs a response; response_valid reaches the global stall through returned, so the D$ hit must be computed in the request cycle into a flop; direct send to be disabled with caches (it reads the live response_valid into the request address select). Recorded in the shells and Docs/CACHES.md; no LSU change yet.
+- Corrections to the previous entry: writes need responses; response_valid is in the stall cone.
+- Core/Peripherals/ICache.sv and DCache.sv were tracked as empty files at HEAD; the shells replace them.
+- Validation: Verilator lint of ICache, DCache, CachedCrossbar and SystemTop clean. No simulation or synthesis.
+
+
+## 2026-12-06 - Cache plan checked against other implementations (notes only)
+
+- Docs/CACHES.md gains a comparison: MicroBlaze (write-through: no allocate on store miss, hit also updates the line; FENCE.I invalidates the I$ and cleans the D$), VexRiscv (write-through D$; VexiiRiscv docs cite write-through as a limit at higher clocks), CVA6 (write-through, no write-allocate), NEORV32 (write-through, later write-back/write-allocate options; current default not verified).
+- Noted cost of the unconditional store write: a store miss invalidates the line at its index (write-invalidate, unlike MicroBlaze), which can lower the load hit rate; alternative recorded (registered-hit write one cycle later with a one-entry pending write and forwarding). Decision deferred to measurement. Notes in DCache.sv and Docs/CACHES.md; no logic.
+
+
+## 2026-12-06 - Caches implemented (ENABLE_CACHES = 1)
+
+- Reason: user request to implement the cache plan and ship a working cached configuration.
+- New: Core/Peripherals/ICache.sv (direct-mapped, RAM.sv-style word-interleaved banks, two LUT-RAM tag reads per window, registered hit as fetch_valid, sequential single-word refill, flush on FENCE.I with discard of an in-flight refill), DCache.sv (direct-mapped write-through, no write-allocate, store FIFO of STORE_FIFO_DEPTH, unconditional store write plus valid clear on mismatch, load miss drains the FIFO then refills, device ops passed through one at a time, registered request_ready/response_valid/memory_busy), CachedCrossbar.sv (D$ wins, one transaction in flight, CLINT/UART/external routing, writes answered), ExternalMemory.sv (inferred BRAM stand-in, HEX_FILE, EXTERNAL_MEMORY_LATENCY, zero above MAX_MEMORY_ADDRESS).
+- Changed: SystemTop (uncached/cached generate branches; device_* request view feeds CLINT/UART in both); CoreTop gains memory_busy (in) and fence_i (out, = redirect_fence); BackendTop fence_drain = serial_fence_hold && (lsu_busy || memory_busy); LoadStoreUnit DIRECT_SEND also requires !ENABLE_CACHES; CmodLLM/SystemTop ties memory_busy to 0. Parameters (Core and Cmod): EXTERNAL_MEMORY_LATENCY = 1 added. Build lists (sim run scripts, riscof, sweep, debugger, cpu/deploy/cmod/quartus Tcl) add the four files. Harnesses tap system.device_* instead of system.request_*.
+- Departures from the plan: no I$ replay path (the fetch queue retries on fetch_valid low); no drain_request/drain_done handshake (memory_busy into the existing FENCE stall); one outstanding bus transaction everywhere.
+- Timing: hit compares (both caches) end in flops only; I$ tag read/compare is in series after fetch_address (the frontend's long cone) - unmeasured, the likely first timing issue. D$ tag compare follows the LSU request address into request_ready/response_valid/valid flops.
+- Validation (Verilator, WSL): CoreMark 3 iterations, same OPT_CFLAGS: cached (8 KiB I$/D$, 8-word lines, FIFO 4, memory latency 1) PASS, 3.526 CoreMark/MHz; uncached PASS, 4.200 CoreMark/MHz on the same tree. RISCOF with ENABLE_CACHES = 1: 92 passed, 0 failed (includes Zifencei Fencei). No synthesis.
+
+
+## 2026-12-06 - Two memory modes: bare BRAM vs cached with an external bus
+
+- Reason: user request. Bare BRAM mode (ENABLE_CACHES = 0) is the pre-cache CPU; cached mode exposes a single external memory bus and instantiates no memory.
+- Core/SystemTop.sv: new ports mem_req_valid/ready/write/address/wdata/mask, mem_resp_valid/data. Uncached branch drives mem_req_valid = 0 (other outputs don't-care) and ignores the inputs; cached branch connects CachedCrossbar's memory side to them. ExternalMemory is no longer instantiated in SystemTop.
+- Core/Peripherals/ExternalMemory.sv: now an optional model (sim harnesses, or FPGA designs that want BRAM behind the bus); range check removed (addresses wrap), so caches and bus have no fault behavior. MAX_MEMORY_ADDRESS in cached mode only bounds the AGU fault and sizes the model.
+- Sim harnesses (RiscofTop, CoreMarkTop, BenchTop, DhrystoneTop, LlmTop, DebugTop, UartTop) attach ExternalMemory (program.hex) under `if (Parameters::ENABLE_CACHES)`, else tie the bus inputs to 0. Board tops (CmodTop, CycloneTop, ArtixTop) tie the bus off (bare BRAM builds). Parameter comments (Core and Cmod) describe the two modes.
+- Validation (Verilator, WSL, CoreMark 3 iterations, same flags): bare BRAM PASS 4.200 CoreMark/MHz; cached PASS 3.526 (unchanged from the previous entry). RISCOF not rerun; board tops not elaborated. No synthesis.
+
+
+## 2026-12-06 - EXTERNAL_MEMORY_LATENCY removed; cached-mode loss breakdown (measured)
+
+- Parameters (Core, Cmod): EXTERNAL_MEMORY_LATENCY removed (user request). ExternalMemory.sv answers the cycle after acceptance (resp_valid flop). Docs/CACHES.md updated.
+- Measurement (Verilator, CoreMark 10 iterations, aggressive OPT_CFLAGS, scratch harness with loss counters outside the repo; timed cycles): bare 2,318,418 (4.313 CoreMark/MHz); bare with direct send off 2,672,011 (3.742); cached 8 KiB I$/D$ 2,767,426 (3.613); cached 64 KiB 2,681,810 (3.729).
+- Attribution: direct send off accounts for 353,593 of the 449,008-cycle gap (79%); 8 KiB I$ capacity misses about 85,600 (6,399 misses, 107,946 refill cycles, 50,355 of them waiting for the bus behind D$ store drains); D$ costs small (78 load misses / 2,065 cycles; FIFO-full stalls about 9,200; 128,240 stores all drained).
+- No RTL behavior change besides the model latency.
+
+
+## 2026-12-06 - LSU direct send enabled with caches
+
+- Reason: measured loss (previous entry): disabling direct send cost 79% of the cached-mode gap.
+- LoadStoreUnit.sv: DIRECT_SEND no longer excludes ENABLE_CACHES. New input response_miss (registered, with response_valid): direct_keep = direct_kept && !response_miss, direct_absorb = direct_inflight && !direct_keep, so a direct send that missed is dropped (response absorbed, entry stays unsent, resent from the queue). New output request_direct_address (= address[0], unmuxed). With response_miss = 0 (bare mode) behavior is identical to before.
+- DCache.sv: new inputs request_direct, request_queue_address (= request_write_address), request_direct_address; output response_miss. Two parallel tag reads (queue head, direct address); hit selected by request_direct after the compares. A direct send that misses or targets the device half gets a next-cycle response with response_miss and no side effects (no refill, no device op, request_ready unchanged). State updates (FIFO, valid clear, device op, refill line) use the queue address.
+- Plumbing: BackendTop, CoreTop, SystemTop (bare mode ties response_miss = 0), CmodLLM/SystemTop (ties response_miss = 0).
+- Invariant relied on: the LSU's keep/absorb flops settle a direct send in the cycle after it, so the D$ must answer every direct send in exactly one cycle.
+- Validation (Verilator, CoreMark 10 iterations, aggressive flags, 1-cycle external memory; timed cycles): bare 2,318,418 (4.313 CoreMark/MHz); cached 8 KiB 2,419,410 (4.133); 16 KiB 2,335,926 (4.281); 64 KiB 2,326,745 (4.298). About 2,000 direct-send drops per run. Remaining 8 KiB loss is I$ capacity (6,444 misses, 108,793 refill cycles, 50,797 waiting behind D$ drains). RISCOF: cached 92/92, bare 92/92. A first version used direct_kept in direct_absorb and deadlocked (missed direct sends were popped); fixed before these numbers. No synthesis.
+
+
+## 2026-12-06 - Cached-mode timing fixes: I$ replay, registered LSU head, deferred D$ valid clear, trimmed tags
+
+- Reason: first cached synthesis (user run, 200 MHz target, reduced effort) failed at -1.748 ns (LSU send_head -> queue head address -> D$ tag LUT RAM -> compare -> store-miss valid clear) and -1.734 ns (backend redirect -> frontend fetch_address cone -> I$ async tag read/compare -> busy/requesting/fetch_valid).
+- ICache.sv: tag reads synchronous on fetch_address (address pins only, as the data banks and bare RAM). fetch_valid = registered request unless busy/flush/miss. Compare in the response cycle from flops (registered tags, address, valid read with the registered index); miss starts the refill and registers replay/replay_pc (the served window's address).
+- Queue.sv (via FetchTop, FrontendTop, CoreTop, SystemTop; bare mode and CmodLLM tie fetch_replay = 0): new inputs fetch_replay, fetch_replay_pc. replay = fetch_replay && replay_armed (replay_armed <= fetch_accept: the missed window was accepted and sits in staging). replay drops staging, blocks fetch_accept, stage_transfer and btb_steer, and sets prefetch_pc_next = fetch_replay_pc, below redirect_fetch and packet fix in priority. Prediction stage, FIFO, RAS and GShare state are untouched. Invariant: a garbage window is accepted into staging only if the I$ flags it one cycle later, and staging is dropped before stage_transfer.
+- LoadStoreUnit.sv (both modes): the queue head entry is registered (head <= queue[next_head], next_head = send_head + (sent_queue || direct_keep)), with a bypass for a push into next_head on the same edge. The bypass ignores enqueue (keeps the global stall off it) and is gated by !full. All request fields read head instead of queue[send_head]. A first version without !full corrupted cached CoreMark: a stalled D$ can leave the whole queue unsent (unsent = DEPTH, live_tail == send_head), so a stalled lane's slot aliased the head; found with a head-vs-queue checker. Bare mode cycle count unchanged (2,318,418).
+- DCache.sv: store-miss valid clear deferred one edge (clear_pending/clear_idx flops); hits on clear_idx are blocked meanwhile (index compare against flops, parallel to the tag compare). Tags in both caches hold only bits below MEMORY_ADDRESS_BITS (RAM-half addresses above MAX_MEMORY_ADDRESS fault in the AGU or the frontend; a speculative direct send to one may falsely hit but is never kept). With cache >= memory the compare is constant.
+- Validation (Verilator, CoreMark 10 iterations, aggressive flags, 1-cycle ExternalMemory; timed cycles): bare 2,318,418 (4.313); cached 8 KiB 2,427,584 (4.119); 16 KiB 2,339,435 (4.275); 64 KiB 2,325,328 (4.300). RISCOF 92/92 in both modes. Timing not re-measured; the fixes target the two reported path families (expected, unmeasured).

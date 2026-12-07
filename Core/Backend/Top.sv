@@ -4,6 +4,7 @@ module BackendTop
     import Definitions::*;
 (
     input logic clk, reset, external_stall,
+    input logic memory_busy, // registered: D$ store FIFO/ops in flight (FENCE waits)
     input DecoderPacket_ decoder_packet [TOTAL_LANE_COUNT-1:0],
     input IssuerPacket_ issuer_packet [TOTAL_LANE_COUNT-1:0],
     input logic accept_vector [TOTAL_LANE_COUNT-1:0],
@@ -58,11 +59,13 @@ module BackendTop
     // Store-side request view (queue head only): RAM write enables.
     output logic request_store,
     output logic [31:0] request_write_address,
+    output logic [31:0] request_direct_address,
     output logic [31:0] request_address, request_data,
     output logic [3:0] request_mask,
     output logic [1:0] request_size, // MemorySize_
     input logic request_ready,
     input logic response_valid,
+    input logic response_miss,
     input logic [31:0] response_data,
     output logic response_ready
 );
@@ -149,7 +152,7 @@ module BackendTop
     // Both terms are flops (serial fence_hold is a registered superset of a
     // FENCE in the final slot), so the drain stall has no final-slot decode.
     logic serial_fence_hold;
-    wire fence_drain = serial_fence_hold && lsu_busy;
+    wire fence_drain = serial_fence_hold && (lsu_busy || memory_busy);
     logic cancel_checkin;
     logic [31:0] return_data;
     logic [AGE_WIDTH-1:0] age [M];
@@ -583,7 +586,7 @@ module BackendTop
     if (MEMORY_LANE_COUNT > 0) begin : memory_bus
         LoadStoreUnit lsu (
             .clk, .reset, .advance(!stall), .trap, .cancel_checkin, .pending, .candidate, .early_load, .present, .fault, .age, .address, .data, .mask, .size, .store,
-            .returned, .return_data, .request_valid, .request_direct, .request_store, .request_write_address,
+            .returned, .return_data, .request_valid, .request_direct, .request_store, .request_write_address, .request_direct_address, .response_miss,
             .request_ready, .request_address, .request_data,
             .request_mask, .request_size, .request_write, .response_valid, .response_data, .response_ready,
             .full(lsu_full), .busy(lsu_busy)
@@ -593,6 +596,7 @@ module BackendTop
         assign request_direct = 0;
         assign request_store = 0;
         assign request_write_address = '0;
+        assign request_direct_address = '0;
         assign response_ready = 0;
         assign lsu_full = 0;
         assign lsu_busy = 0;

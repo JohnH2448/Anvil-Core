@@ -15,6 +15,10 @@ module FrontendTop
     output logic [31:0] fetch_address,
     input logic [FETCH_WORDS*32-1:0] fetch_data,
     input logic fetch_valid,
+    // I$ miss replay (cached mode; 0 otherwise): registered, one cycle after
+    // the missed window was served. Refetch fetch_replay_pc.
+    input logic fetch_replay,
+    input logic [31:0] fetch_replay_pc,
     input logic [31:0] redirect_pc,
     // redirect_pc lies outside the trimmed fetch PC range: every fetch until
     // the next redirect is tagged INST_ACCESS_FAULT (sampled with redirect_fetch).
@@ -106,7 +110,7 @@ module FrontendTop
     FetchTop fetch (
         .clk(clk),
         .reset(reset),
-        .fetch_request, .fetch_address, .fetch_data, .fetch_valid,
+        .fetch_request, .fetch_address, .fetch_data, .fetch_valid, .fetch_replay, .fetch_replay_pc,
         .redirect_fetch(redirect_fetch),
         .redirect_pc(redirect_pc),
         .redirect_fault(redirect_fault),

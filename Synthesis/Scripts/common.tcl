@@ -20,8 +20,19 @@ set anvil_default_part xc7a100tcsg324-3
 set anvil_quiet [expr {[lsearch -exact $argv -quiet] >= 0}]
 set argv [lsearch -all -inline -not -exact $argv -quiet]
 set argc [llength $argv]
+# Sweep overrides (environment; unset = the normal flow, unchanged):
+#   ANVIL_PARAMETERS  Parameters.sv used in place of Core/Package/Parameters.sv
+#   ANVIL_OUT         directory holding this run's Build/ and Reports/ (also
+#                     skips the shared Vivado-clutter cleanup, so parallel
+#                     runs do not delete each other's files)
+#   ANVIL_THREADS     Vivado thread count for this run
 proc anvil_max_threads {} {
     global env anvil_quiet
+    if {[info exists env(ANVIL_THREADS)]} {
+        set_param general.maxThreads $env(ANVIL_THREADS)
+        puts "Vivado threads: [get_param general.maxThreads] (ANVIL_THREADS)"
+        return
+    }
     if {$anvil_quiet} {
         set_param general.maxThreads 2
         puts "Vivado threads: [get_param general.maxThreads] (-quiet)"
@@ -42,11 +53,13 @@ proc anvil_max_threads {} {
 anvil_max_threads
 
 proc anvil_build_dir {flow} {
-    global anvil_synthesis
+    global anvil_synthesis env
+    if {[info exists env(ANVIL_OUT)]} { return [file join $env(ANVIL_OUT) Build $flow] }
     return [file join $anvil_synthesis Build $flow]
 }
 proc anvil_report_dir {flow} {
-    global anvil_synthesis
+    global anvil_synthesis env
+    if {[info exists env(ANVIL_OUT)]} { return [file join $env(ANVIL_OUT) Reports $flow] }
     return [file join $anvil_synthesis Reports $flow]
 }
 
@@ -68,8 +81,8 @@ proc anvil_clean {} {
 
 # Start a flow: clean, replace its Build and Reports directories, enter the repository root.
 proc anvil_begin {flow} {
-    global anvil_root
-    anvil_clean
+    global anvil_root env
+    if {![info exists env(ANVIL_OUT)]} { anvil_clean }
     foreach dir [list [anvil_build_dir $flow] [anvil_report_dir $flow]] {
         file delete -force $dir
         file mkdir $dir
@@ -79,12 +92,16 @@ proc anvil_begin {flow} {
 
 # Package sources from packages.f, then the listed globs/files (relative to the root).
 proc anvil_sources {args} {
-    global anvil_root
+    global anvil_root env
     set sources {}
     set package_list [open [file join $anvil_root Core Package packages.f] r]
     foreach line [split [read $package_list] "\n"] {
         set line [string trim $line]
         if {$line ne "" && ![string match "#*" $line]} {
+            if {$line eq "Core/Package/Parameters.sv" && [info exists env(ANVIL_PARAMETERS)]} {
+                lappend sources [file normalize $env(ANVIL_PARAMETERS)]
+                continue
+            }
             lappend sources [file join $anvil_root $line]
         }
     }
@@ -115,30 +132,51 @@ proc anvil_final_reports {report_dir} {
     report_route_status -file [file join $report_dir route_status.rpt]
 }
 
-# Synthesis plus maximum-effort implementation (timing-driven directives at every
-# step, global retiming, post-place and post-route physical optimization).
-# Keep directives identical across revisions so runs stay comparable; runs before
-# 2026-12-06 used RuntimeOptimized place/route and are a separate series.
+# Synthesis plus reduced-effort implementation with post-place fanout optimization.
+# Keep directives identical across revisions so runs stay comparable.
+# ANVIL_EFFORT=high (the sweep's default) runs maximum effort instead: timing-driven
+# directives at every step, global retiming, post-route physical optimization.
+# High-effort results are a separate comparison series.
 proc anvil_implement {flow top part} {
+    global env
+    if {[info exists env(ANVIL_EFFORT)] && $env(ANVIL_EFFORT) eq "high"} {
+        anvil_implement_high $flow $top $part
+        return
+    }
     set build [anvil_build_dir $flow]
-    synth_design -top $top -mode out_of_context -part $part -directive PerformanceOptimized -global_retiming on
+    synth_design -top $top -mode out_of_context -part $part -directive Default
     anvil_clock_source $part
     # Optional per-flow hook for constraints that need the synthesized netlist.
     if {[info procs ${flow}_post_synth] ne ""} { ${flow}_post_synth }
     write_checkpoint -force [file join $build ${flow}_synth.dcp]
-    opt_design -directive ExploreWithRemap
-    place_design -directive ExtraTimingOpt
-    # Placement-aware replication, retiming and rewiring (includes the fanout
-    # replication of high-fanout drivers, for example the lane
+    opt_design -directive RuntimeOptimized
+    place_design -directive RuntimeOptimized
+    # Placement-aware replication of high-fanout drivers (for example the lane
     # operand registers, fanout 90-180) near each consumer cluster. No RTL change.
-    phys_opt_design -directive AggressiveExplore
+    phys_opt_design -directive AggressiveFanoutOpt
     write_checkpoint -force [file join $build ${flow}_placed.dcp]
-    route_design -directive AggressiveExplore -tns_cleanup
-    # Post-route physical optimization on the routed design.
-    phys_opt_design -directive AggressiveExplore
+    route_design -directive RuntimeOptimized
     write_checkpoint -force [file join $build ${flow}_routed.dcp]
     anvil_final_reports [anvil_report_dir $flow]
     puts "Checkpoints: $build"
+    puts "Reports: [anvil_report_dir $flow]"
+}
+
+proc anvil_implement_high {flow top part} {
+    set build [anvil_build_dir $flow]
+    synth_design -top $top -mode out_of_context -part $part -directive PerformanceOptimized -global_retiming on
+    anvil_clock_source $part
+    if {[info procs ${flow}_post_synth] ne ""} { ${flow}_post_synth }
+    write_checkpoint -force [file join $build ${flow}_synth.dcp]
+    opt_design -directive ExploreWithRemap
+    place_design -directive ExtraTimingOpt
+    phys_opt_design -directive AggressiveExplore
+    write_checkpoint -force [file join $build ${flow}_placed.dcp]
+    route_design -directive AggressiveExplore -tns_cleanup
+    phys_opt_design -directive AggressiveExplore
+    write_checkpoint -force [file join $build ${flow}_routed.dcp]
+    anvil_final_reports [anvil_report_dir $flow]
+    puts "Checkpoints: $build (ANVIL_EFFORT=high)"
     puts "Reports: [anvil_report_dir $flow]"
 }
 

@@ -30,6 +30,7 @@ read_verilog -sv [anvil_sources Core/Frontend/Fetch/*.sv Core/Frontend/Dispatch/
     Core/Backend/Execute/Integer/*.sv Core/Backend/Execute/Memory/*.sv Core/Backend/Execute/Serial/*.sv \
     Core/Backend/Support/IntegerFile.sv Core/Backend/Top.sv Core/Top.sv \
     Core/Peripherals/Crossbar.sv Core/Peripherals/RAM.sv Core/Peripherals/CLINT.sv Core/Peripherals/UART.sv \
+    Core/Peripherals/ICache.sv Core/Peripherals/DCache.sv Core/Peripherals/CachedCrossbar.sv Core/Peripherals/ExternalMemory.sv \
     Core/SystemTop.sv Synthesis/Board/ArtixTop.sv]
 
 # I/O standard is assumed LVCMOS33 (the board page does not state bank

@@ -64,10 +64,12 @@ package Parameters;
 
     // Enables the GShare conditional branch predictor
     parameter bit ENABLE_GSHARE = 1;
-    // GShare global history length in branches
-    parameter unsigned GSHARE_GHR_DEPTH = 8;
-    // GShare pattern history table entry count (power of two)
-    parameter unsigned GSHARE_PHT_DEPTH = 256;
+    // GShare global history length in branches; the PHT has 2^GSHARE_GHR_DEPTH
+    // entries (the index is the PC XOR the full history)
+    parameter unsigned GSHARE_GHR_DEPTH = 14;
+    // GShare PHT in block RAM (synchronous reads, read with the fetch request);
+    // 0 = distributed (LUT) RAM with asynchronous reads
+    parameter bit GSHARE_PHT_BRAM = 1;
     // Enables GShare training on branches squashed by an older redirect
     parameter bit ENABLE_SQUASHED_TRAINING = 1; // 1 is better here trust
 
@@ -87,12 +89,6 @@ package Parameters;
 
     // ------------------------------------------------------------ Memory system
 
-    // Enables the store buffer: the last STORE_BUFFER_DEPTH aligned word stores
-    // to RAM, newest first. A load whose word hits completes in the AGU stage
-    // and skips the LSU; stores still go to memory (needs MEMORY_LANE_COUNT = 1)
-    parameter bit ENABLE_STORE_BUFFER = 0;
-    // Store buffer entry count (Min: 1)
-    parameter unsigned STORE_BUFFER_DEPTH = 0; // 10 works, 5 doesnt, 20 doesnt imrove it much. Try 6-12 range
     // Enables LSU direct send: an idle LSU sends a load straight from the AGU in
     // its execute cycle instead of from the queue a cycle later
     parameter bit ENABLE_LSU_DIRECT_SEND = 1; // Single memory lane only (off automatically on 2+)
@@ -102,6 +98,28 @@ package Parameters;
     // Puts BRAM/device read data -> crossbar mux -> consumer operand mux on
     // one path. Critical Path!
     parameter bit ENABLE_EARLY_WORD_FORWARD = 1; // 3.059 -> 2.84 CoreMark
+
+    // ------------------------------------------------------------ Caches
+    // Memory mode (Docs/CACHES.md):
+    //   0  bare BRAM: one initialized RAM of MAX_MEMORY_ADDRESS + 1 bytes, no
+    //      caches. Drop-in FPGA build.
+    //   1  cached: I$/D$ and one external memory bus out of SystemTop, no RAM
+    //      instantiated. MAX_MEMORY_ADDRESS only sets the AGU fault bound.
+
+    // Enables the instruction and data caches together (no per-cache switch).
+    // 1: address[31] = 0 is cached external memory (I$ and D$, each with one
+    // external 32-bit bus); address[31] = 1 is uncached device memory/flash.
+    // 0: the current tightly coupled RAM and Crossbar, unchanged
+    parameter bit ENABLE_CACHES = 1;
+    // Instruction cache capacity in bytes (power of two)
+    parameter unsigned ICACHE_BYTES = 8192;
+    // Data cache capacity in bytes (power of two)
+    parameter unsigned DCACHE_BYTES = 8192;
+    // Line size in words for both caches (power of two, >= FETCH_WORDS + 1)
+    parameter unsigned CACHE_LINE_WORDS = 8;
+    // D$ store FIFO entries (write-through: every RAM-half store, drained to
+    // memory in the background, completely on FENCE/FENCE.I and before refills)
+    parameter unsigned STORE_FIFO_DEPTH = 4;
 
     // ------------------------------------------------------------ Address map
     // RAM in [0, MAX_MEMORY_ADDRESS]; devices where address[31] = 1 (CLINT at

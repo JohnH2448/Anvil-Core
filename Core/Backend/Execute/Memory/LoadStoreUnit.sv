@@ -30,10 +30,10 @@ module LoadStoreUnit
     // only; the redirect reaches the LSU solely through the squashed_q flop.
     input logic candidate [MEMORY_LANE_COUNT],
     // DIRECT_SEND: a valid load sits in the AGU stage, from flops only
-    // (pre-allocated before execute; no store-buffer hit, stall or squash).
+    // (pre-allocated before execute; no stall or squash).
     input logic early_load [MEMORY_LANE_COUNT],
     // Entry write enable from flops only: writing the slot at the tail is
-    // harmless when the request is not counted (store-buffer hit, squash, fault).
+    // harmless when the request is not counted (squash, fault).
     input logic present [MEMORY_LANE_COUNT],
     input logic [AGE_WIDTH-1:0] age [MEMORY_LANE_COUNT],
     input logic [31:0] address [MEMORY_LANE_COUNT], data [MEMORY_LANE_COUNT],
@@ -52,10 +52,18 @@ module LoadStoreUnit
     // them (timing).
     output logic request_store,
     output logic [31:0] request_write_address,
+    // Direct-send address (the AGU's lane 0, unmuxed): the D$ looks its tag up
+    // in parallel with the queue head's and selects the hit after the compare.
+    output logic [31:0] request_direct_address,
     output logic [31:0] request_address, request_data,
     output logic [3:0] request_mask,
     output logic [1:0] request_size,
     input logic request_ready, response_valid,
+    // Registered, with response_valid (caches only, 0 otherwise): a direct send
+    // missed the D$ (or hit the device half). Its response is garbage and is
+    // absorbed; the entry stays unsent and goes out from the queue. The D$
+    // answers every direct send the next cycle, with no side effects.
+    input logic response_miss,
     input logic [31:0] response_data,
     output logic response_ready,
     // Registered: the queue may not take another full group. Stalls the backend.
@@ -83,6 +91,9 @@ module LoadStoreUnit
     } Request;
 
     Request queue [DEPTH];
+    // queue[send_head], registered (timing: the bus request fields, and with
+    // caches the D$ tag lookup, start at a flop instead of a DEPTH:1 read).
+    Request head;
     Pointer tail, send_head, return_head;
     // awaiting_response: bus requests without a response.
     Count unsent, awaiting_response;
@@ -107,8 +118,7 @@ module LoadStoreUnit
     // Enqueue-then-retract. A redirect in the enqueuing cycle kills only the
     // youngest requests of the group (issue age above the branch). A faulting
     // request is never pending, and a request younger than a fault in the same
-    // group is retracted with it; a store-buffer hit is never pending either (a
-    // single lane: it is the youngest). Each of these kills a youngest suffix
+    // group is retracted with it. Each of these kills a youngest suffix
     // of the group. Candidates are enqueued and counted immediately; the number
     // killed is registered in squashed_q and retracted from tail/unsent one
     // cycle later. Killed entries are always the youngest at the tail, so
@@ -159,9 +169,10 @@ module LoadStoreUnit
     // Direct-send settlement state (see the direct block below).
     logic direct_inflight, direct_kept;
     // direct_kept is only set with sent_direct, as is direct_inflight, so the
-    // kept flag alone is the settle condition (one flop, no AND).
-    wire direct_keep = direct_kept;                       // settle this cycle
-    wire direct_absorb = direct_inflight && !direct_kept; // swallow this response
+    // kept flag is the settle condition; a D$ miss (response_miss, a flop)
+    // turns it into a drop.
+    wire direct_keep = direct_kept && !response_miss;     // settle this cycle
+    wire direct_absorb = direct_inflight && !direct_keep; // swallow this response
     // A head that was just sent directly (direct_keep) is not resent.
     wire queue_valid = head_ready && !direct_keep;
 
@@ -179,7 +190,6 @@ module LoadStoreUnit
     //         Anything that would have cancelled the send is absorbed after it
     //         instead, so the read must be side-effect free:
     //           squash (older branch, same group)  absorb; entry retracted
-    //           store-buffer hit                   absorb; entry retracted
     //           stall (load not advancing)          absorb; enqueued later
     //           AGU fault                           absorb; entry retracted
     //           device-half address                 absorb; sent from queue
@@ -221,23 +231,42 @@ module LoadStoreUnit
     assign request_direct = direct_valid;
     // When direct_select is set the queue is empty, so a not-in-RAM load just
     // leaves request_valid low; the select never waits for the range compare.
-    assign request_address = direct_select ? address[0] : queue[send_head].address;
+    assign request_address = direct_select ? address[0] : head.address;
     // Direct sends are loads: data and mask are only used by writes, so they
     // always come from the queue head. Only address/size (and write) select.
-    assign request_data = queue[send_head].data;
-    assign request_write = !direct_valid && queue[send_head].store;
+    assign request_data = head.data;
+    assign request_write = !direct_valid && head.store;
     // direct_valid and queue_valid are exclusive (direct_select includes
     // !queue_valid), so this equals request_valid && request_write without
     // the direct terms.
-    assign request_store = queue_valid && queue[send_head].store;
-    assign request_write_address = queue[send_head].address;
-    assign request_mask = queue[send_head].mask;
-    assign request_size = direct_select ? size[0] : queue[send_head].size;
+    assign request_store = queue_valid && head.store;
+    assign request_write_address = head.address;
+    assign request_direct_address = address[0];
+    assign request_mask = head.mask;
+    assign request_size = direct_select ? size[0] : head.size;
+
+    // Next head entry: queue[next_head], or a request written into that slot
+    // on this edge. The bypass ignores enqueue (and so the late global
+    // stall). With !full (a flop) the queue holds at most DEPTH - lanes
+    // entries, so a lane's slot at live_tail + rank equals next_head only when
+    // no unsent entry exists: a slot that is not actually written holds
+    // nothing sendable and is don't-care until a real push, whose edge this
+    // bypass catches. With full set nothing is enqueued (full stalls the
+    // backend), and the tail may wrap onto the head (a stalled cache can
+    // leave the whole queue unsent), so the bypass is off.
+    always_ff @(posedge clk) begin
+        Pointer next_head;
+        next_head = (sent_queue || direct_keep) ? offset_pointer(send_head, 1) : send_head;
+        head <= queue[next_head];
+        for (int i = 0; i < MEMORY_LANE_COUNT; i++)
+            if (!full && present[i] && offset_pointer(live_tail, rank[i]) == next_head)
+                head <= '{Owner'(i), store[i], address[i], data[i], mask[i], size[i]};
+    end
     wire sent = request_valid && request_ready;
     wire sent_direct = sent && direct_valid;
     wire sent_queue = sent && !direct_valid;
     // A direct send is settled one cycle later (timing: the survival test,
-    // which sees the store-buffer hit, squash and fault, only reaches flops).
+    // which sees the squash and fault, only reaches flops).
     // Next cycle, when its response arrives:
     //   kept: it is the queue head; it advances send_head/unsent as if sent
     //        from the queue, and the queue may not send it again that cycle;
@@ -303,8 +332,8 @@ module LoadStoreUnit
             // Direct-send idle terms for the next cycle (see the direct block):
             // the same next-state values as the counters below.
             idle_lock_q <= !trap_edge && lock_timer <= 2'd1 && !locked && !(enqueue && any_fault);
-            // Conservative: this cycle's squash (redirect, store-buffer hit,
-            // fault; late) is not subtracted, so the redirect reaches the LSU
+            // Conservative: this cycle's squash (redirect, fault; late)
+            // is not subtracted, so the redirect reaches the LSU
             // only through squashed_q. The true count is this minus squashed,
             // so == 0 stays exact, and == 1 under direct_keep is exact too
             // (the kept entry is pending, never squashed). A squash only

@@ -267,10 +267,6 @@ module MemoryLane
         logic [31:0] pc; // For trap entry (mepc).
     } Slot;
     logic [31:0] effective_address;
-    // Store buffer hit for the load in the AGU stage (0 without the buffer).
-    // Raw: before the same-cycle redirect squash, like request_candidate.
-    logic sb_hit;
-    logic [31:0] sb_load_data;
     // AGU fault check: misaligned for its size (reserved size encoding
     // included) or a lower-half (RAM) word above MAX_MEMORY_ADDRESS. The
     // device half (address[31]) has no range check (devices alias). Every
@@ -280,7 +276,7 @@ module MemoryLane
     Slot slots [EXECUTION_UNROLL:1];
     // Slots hold the raw response word; loads are formatted (byte shift, sign or
     // zero extension) when a slot is read, from its registered offset, size and
-    // sign_extend. Store-buffer hits are aligned words, already in final form.
+    // sign_extend.
     function automatic logic [31:0] load_format(input Slot slot);
         logic [31:0] shifted;
         shifted = slot.data >> {slot.offset, 3'b000};
@@ -305,14 +301,14 @@ module MemoryLane
         agu.offset = effective_address[1:0];
         // Defensive: a request presented during the LSU check-in lock is
         // canceled (a trap flush clears every older slot on the same edge).
-        // A store-buffer hit completes here. A store is posted: it completes
+        // A store is posted: it completes
         // once it enters the LSU, without waiting for its bus response (the bus
         // has no errors). A faulting request completes here with its trap.
-        agu.done = cancel_checkin || sb_hit || agu.store || agu_fault;
+        agu.done = cancel_checkin || agu.store || agu_fault;
         agu.canceled = cancel_checkin;
         agu.ready = 1'b0;
         agu.pending = 1'b0;
-        agu.data = sb_load_data; // used only on a hit (otherwise the response fills it)
+        agu.data = 'x; // filled by the response
         agu.age = issuer_payload[1].input_age;
         agu.pc = decoder_payload[1].common.pc;
         agu.rd = decoder_payload[1].common.rd;
@@ -333,141 +329,12 @@ module MemoryLane
     end
     assign request_fault = agu_fault && agu.valid;
 
-    // ------------------------------------------------------------ store buffer
-    // Shift register of the last STORE_BUFFER_DEPTH aligned word stores to RAM
-    // (entry 0 newest). It is a forwarding copy only: every store still goes to
-    // memory through the LSU.
-    //   insert      aligned word store to RAM, on the advancing edge
-    //   invalidate  any other store to a buffered word (sub-word, so the
-    //               buffered word would be stale)
-    //   clear       writeback trap (a buffered store may have been dropped)
-    //   hit         aligned load whose word is buffered (newest match wins):
-    //               completed in the AGU stage, never sent to the LSU, ready
-    //               for forwarding from slot 1 on the next cycle.
-    // Restricting both sides to aligned in-range RAM keeps device reads
-    // (side effects, volatile values) and faulting accesses on the bus.
-    // Stores in the AGU stage are past every older branch (branches resolve
-    // in this stage; same-group squash is in agu.valid), so no branch
-    // speculation reaches the buffer.
-    if (ENABLE_STORE_BUFFER && IS_MEMORY) begin : store_buffer
-        localparam int unsigned DEPTH = STORE_BUFFER_DEPTH;
-        initial begin
-            if (MEMORY_LANE_COUNT != 1)
-                $fatal(1, "MemoryLane: the store buffer requires MEMORY_LANE_COUNT = 1");
-            if (DEPTH < 1)
-                $fatal(1, "MemoryLane: STORE_BUFFER_DEPTH must be at least 1");
-        end
-        logic entry_valid [DEPTH];
-        logic [29:0] entry_word [DEPTH];
-        logic [31:0] entry_data [DEPTH];
-
-        wire [29:0] word = effective_address[31:2];
-        wire aligned = agu.size == MEM_BYTE ||
-            (agu.size == MEM_HALF && !agu.offset[0]) ||
-            (agu.size == MEM_WORD && agu.offset == 2'b00);
-        // The whole word lies in RAM (the bus would reject anything else).
-        wire in_ram = !effective_address[31] &&
-            (FULL_ADDRESS_SPACE || effective_address[30:2] <= MAX_MEMORY_ADDRESS[30:2]);
-        wire usable = aligned && in_ram && !cancel_checkin;
-
-        logic match;
-        logic [31:0] match_data;
-        // At most one valid entry holds a given word (an insert drops older
-        // copies), so the hit data is a parallel AND-OR, not a priority chain.
-        // Pending update (timing): a store registers its insert/invalidate on
-        // the advancing edge together with the same-cycle branch squash
-        // (stage_2_flush), and is applied on the next edge unless squashed. The
-        // squash thus only reaches a flop D, not the entry enables. A load in
-        // the cycle after the store checks the pending entry too, with priority
-        // over the entries (it is newer than any copy there).
-        logic pending_insert, pending_invalidate, pending_squashed;
-        logic [29:0] pending_word;
-        logic [31:0] pending_data;
-        wire pending_live = !pending_squashed;
-        wire pending_match = (pending_insert || pending_invalidate) && pending_live && pending_word == word;
-        logic entry_match;
-        logic [31:0] entry_data_or;
-        always_comb begin
-            entry_match = 1'b0;
-            entry_data_or = '0;
-            for (int i = 0; i < DEPTH; i++) begin
-                logic hit_i;
-                hit_i = entry_valid[i] && entry_word[i] == word;
-                entry_match |= hit_i;
-                entry_data_or |= {32{hit_i}} & entry_data[i];
-            end
-            // A pending insert wins; a pending invalidate hides the old copy.
-            match = pending_match ? pending_insert : entry_match;
-            match_data = (pending_match && pending_insert) ? pending_data : entry_data_or;
-        end
-        // Aligned word loads only (timing): the data is the buffered word as
-        // is, with no byte shift or sign extension on the hit path. Sub-word
-        // loads take the normal path ("usable" already requires alignment).
-        assign sb_hit = valid_payload[1] && !agu.store && usable && agu.size == MEM_WORD && match;
-        assign sb_load_data = match_data;
-
-        // Raw (pre-squash) intent, captured on the advancing edge.
-        wire insert_raw = valid_payload[1] && agu.store && usable && agu.size == MEM_WORD;
-        wire invalidate_raw = valid_payload[1] && agu.store && !insert_raw;
-        always_ff @(posedge clk) begin
-            if (reset_active || wb_trap) begin
-                pending_insert <= 1'b0;
-                pending_invalidate <= 1'b0;
-            end else if (!stall) begin
-                pending_insert <= insert_raw;
-                pending_invalidate <= invalidate_raw;
-            end else begin
-                // Applied on the first edge after capture, stalled or not.
-                pending_insert <= 1'b0;
-                pending_invalidate <= 1'b0;
-            end
-            if (!stall) begin
-                pending_squashed <= stage_2_flush;
-                pending_word <= word;
-                pending_data <= source_2; // aligned word: no lane shift
-            end
-        end
-        wire apply_insert = pending_insert && pending_live;
-        wire apply_invalidate = pending_invalidate && pending_live;
-        // One register set per entry (an insert shifts every entry by one).
-        for (genvar i = 0; i < DEPTH; i++) begin : entries
-            logic in_valid;
-            logic [29:0] in_word;
-            logic [31:0] in_data;
-            if (i == 0) begin : newest
-                assign in_valid = 1'b1;
-                assign in_word = pending_word;
-                assign in_data = pending_data;
-            end else begin : older
-                assign in_valid = entry_valid[i-1];
-                assign in_word = entry_word[i-1];
-                assign in_data = entry_data[i-1];
-            end
-            always_ff @(posedge clk) begin
-                if (reset_active || wb_trap) begin
-                    entry_valid[i] <= 1'b0;
-                end else if (apply_insert) begin
-                    // An insert drops the older copy of the same word (one-hot).
-                    entry_valid[i] <= in_valid && (i == 0 || in_word != pending_word);
-                    entry_word[i] <= in_word;
-                    entry_data[i] <= in_data;
-                end else if (apply_invalidate && entry_word[i] == pending_word) begin
-                    entry_valid[i] <= 1'b0;
-                end
-            end
-        end
-    end else begin : no_store_buffer
-        assign sb_hit = 1'b0;
-        assign sb_load_data = 'x;
-    end
-
-    assign request_valid = agu.valid && !sb_hit && !agu_fault;
+    assign request_valid = agu.valid && !agu_fault;
     // Independent of the same-cycle redirect. Redirect kills only the youngest
     // part of a group, so surviving candidates keep their candidate rank.
-    // Pre-squash and pre-hit (flops only). A store-buffer hit or an AGU fault is
-    // retracted like a same-cycle squash: request_valid (pending) excludes it,
-    // so the LSU counts it in squashed and removes it next cycle; it is never
-    // sendable meanwhile.
+    // Pre-squash (flops only). An AGU fault is retracted like a same-cycle
+    // squash: request_valid (pending) excludes it, so the LSU counts it in
+    // squashed and removes it next cycle; it is never sendable meanwhile.
     assign request_candidate = valid_payload[1];
     // Any load may be sent directly (flops only). A direct send never reaches
     // a device: the crossbar gates device enables on request_direct, and the

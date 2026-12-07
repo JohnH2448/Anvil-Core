@@ -108,7 +108,9 @@ package DerivedParameters;
     localparam int unsigned AGE_WIDTH =(Parameters::ISSUE_WIDTH > 1) ? $clog2(Parameters::ISSUE_WIDTH) : 1;
     // GShare PHT index carried with every instruction for training. One
     // constant-zero bit when GShare is off (synthesis removes it).
-    localparam int unsigned PHT_INDEX_W = Parameters::ENABLE_GSHARE ? $clog2(Parameters::GSHARE_PHT_DEPTH) : 1;
+    // GShare PHT entries: one per history pattern (no separate depth parameter).
+    localparam int unsigned GSHARE_PHT_DEPTH = 1 << Parameters::GSHARE_GHR_DEPTH;
+    localparam int unsigned PHT_INDEX_W = Parameters::ENABLE_GSHARE ? Parameters::GSHARE_GHR_DEPTH : 1;
     // RAS: predicted return target carried from fetch to Decode, and the rs1
     // value Decode derives from it for the BRU check. One constant bit when off.
     localparam int unsigned RAS_TARGET_W = Parameters::ENABLE_RAS ? FETCH_PC_WIDTH : 1;

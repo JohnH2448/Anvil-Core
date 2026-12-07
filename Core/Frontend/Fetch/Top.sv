@@ -16,6 +16,10 @@ module FetchTop
     output logic [31:0] fetch_address,
     input logic [FETCH_WORDS*32-1:0] fetch_data,
     input logic fetch_valid,
+    // I$ miss replay (cached mode; 0 otherwise): registered, one cycle after
+    // the missed window was served. Refetch fetch_replay_pc.
+    input logic fetch_replay,
+    input logic [31:0] fetch_replay_pc,
 
     // Redirect Inputs
     input logic [31:0] redirect_pc,
@@ -100,6 +104,8 @@ module FetchTop
 
         .fetch_data(fetch_data),
         .fetch_valid(fetch_valid),
+        .fetch_replay(fetch_replay),
+        .fetch_replay_pc(fetch_replay_pc),
 
         .serve_data_reg(serve_data_reg),
         .serve_rs1(serve_rs1),
@@ -148,6 +154,7 @@ module FetchTop
             .branch_output(raw_output),
             .branch_pht_index(branch_pht_index),
             .lookup_pc(early_lookup_pc),
+            .request_pc(req_address),
             .lookup_capture(early_lookup_capture),
             .partial_capture(early_partial_capture),
             .use_partial(early_use_partial),

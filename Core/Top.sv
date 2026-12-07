@@ -11,6 +11,10 @@ module CoreTop
     output logic [31:0] fetch_address,
     input logic [FETCH_WORDS*32-1:0] fetch_data,
     input logic fetch_valid,
+    // I$ miss replay (cached mode; 0 otherwise): registered, one cycle after
+    // the missed window was served. Refetch fetch_replay_pc.
+    input logic fetch_replay,
+    input logic [31:0] fetch_replay_pc,
 
     // Interrupt sources from outside the core. timer_pending/software_pending
     // are the CLINT levels behind mip.MTIP/mip.MSIP; an INT_EXTERNAL pulse on
@@ -28,13 +32,19 @@ module CoreTop
     // Store-side request view (queue head only): RAM write enables.
     output logic request_store,
     output logic [31:0] request_write_address,
+    output logic [31:0] request_direct_address, // D$ parallel tag lookup
     output logic [31:0] request_address, request_data,
     output logic [3:0] request_mask,
     output logic [1:0] request_size, // MemorySize_
     input logic request_ready,
     input logic response_valid,
+    input logic response_miss, // D$: direct send missed (0 without caches)
     input logic [31:0] response_data,
-    output logic response_ready
+    output logic response_ready,
+    // Memory side still busy (D$ store FIFO): FENCE/FENCE.I wait. Registered.
+    input logic memory_busy,
+    // FENCE.I retire (with its refetch redirect): flushes the I$.
+    output logic fence_i
 );
     DecoderPacket_ decoder_packet [TOTAL_LANE_COUNT-1:0];
     IssuerPacket_ issuer_packet [TOTAL_LANE_COUNT-1:0];
@@ -55,22 +65,24 @@ module CoreTop
     logic [PHT_INDEX_W-1:0] train_pht [BRU_LANE_COUNT-1:0];
     logic [RAS_RESTORE_W-1:0] redirect_ras; // RAS repair, with the registered redirect
 
+    assign fence_i = redirect_fence;
+
     FrontendTop frontend (
         .clk, .reset,
-        .fetch_request, .fetch_address, .fetch_data, .fetch_valid, .stall,
+        .fetch_request, .fetch_address, .fetch_data, .fetch_valid, .fetch_replay, .fetch_replay_pc, .stall,
         .redirect_fetch, .redirect_taken, .redirect_pc, .redirect_fault, .redirect_slot, .redirect_advanced, .redirect_trap, .redirect_fence, .interrupt_request,
         .train_valid, .train_taken, .train_age, .train_pht, .redirect_ras,
         .decoder_packet, .issuer_packet, .accept_vector, .watch, .slot_rs1, .slot_rs2, .slot_rd
     );
 
     BackendTop backend (
-        .clk, .reset, .external_stall(1'b0), .stall,
+        .clk, .reset, .external_stall(1'b0), .memory_busy, .stall,
         .decoder_packet, .issuer_packet, .accept_vector, .watch, .slot_rs1, .slot_rs2, .slot_rd,
         .redirect_fetch, .redirect_taken, .redirect_pc, .redirect_slot, .redirect_advanced, .redirect_trap, .redirect_fence, .result_trap(), .trap(),
         .train_valid, .train_taken, .train_age, .train_pht, .redirect_ras,
         .interrupt, .interrupt_type, .interrupt_request, .time_value, .timer_pending, .software_pending,
         .request_valid, .request_write, .request_direct, .request_store, .request_write_address,
-        .request_address, .request_data,
+        .request_direct_address, .response_miss, .request_address, .request_data,
         .request_mask, .request_size, .request_ready, .response_valid,
         .response_data, .response_ready
     );

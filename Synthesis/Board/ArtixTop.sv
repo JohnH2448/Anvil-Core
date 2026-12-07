@@ -42,6 +42,9 @@ module ArtixTop (
 
     SystemTop system (
         .clk, .reset,
-        .uart_tx, .uart_rx
+        .uart_tx, .uart_rx,
+        // Bare BRAM mode: external memory bus unused.
+        .mem_req_valid(), .mem_req_ready(1'b0), .mem_req_write(), .mem_req_address(),
+        .mem_req_wdata(), .mem_req_mask(), .mem_resp_valid(1'b0), .mem_resp_data('0)
     );
 endmodule
