@@ -80,26 +80,24 @@ Core/                                    # Main RTL Folder
 ```
 
 ## Performance
-Anvil-Core currently closes 175MHz on Artix-7 -3 in higher logical performance dual-issue configurations. The following table details logical performance across a wide parameter exploration using the compiler string GCC `-O3 -funroll-all-loops -finline-functions -finline-limit=1000 -fno-common -falign-functions=4 -falign-jumps=4 -falign-loops=4` and 10 CoreMark iterations to facilitate speculation training. Synthesis number sweep over each entry is pending.
+Anvil-Core currently closes ~195MHz on Artix-7 -3 in dual-issue configurations. The following table details logical performance across a several useful configurations. Benchmarks use the compiler string GCC `-O3 -funroll-all-loops -finline-functions -finline-limit=1000 -fno-common -falign-functions=4 -falign-jumps=4 -falign-loops=4` and 10 iterations to facilitate speculation training.
 
-| Configuration | Stages | CoreMark/MHz | Vs Baseline | IPC |
-|---|---:|---:|---:|---:|
-| Standard Dual-Issue | 11 | 3.586 | — | 0.929 |
-| Standard Scalar | 11 | 2.847 | -20.6% | 0.738 |
-| Symmetric Dual Integer Lanes | 11 | 3.586 | 0.0% | 0.929 |
-| Reduced Execution Depth (1) | 9 | 3.050 | -14.9% | 0.791 |
-| Reduced Execution Depth (2) | 10 | 3.581 | -0.1% | 0.928 |
-| Extended Execution Depth (6) | 14 | 3.586 | 0.0% | 0.929 |
-| No ALU Bypass | 11 | 2.947 | -17.8% | 0.764 |
-| RV32IC Dual-Issue | 11 | 1.012 | -71.8% | 0.704 |
-| Single-Word Fetch | 11 | 3.069 | -14.4% | 0.796 |
-| Static Branch Prediction | 11 | 3.161 | -11.9% | 0.819 |
-| 4096-Entry GShare | 11 | 4.059 | +13.2% | 1.052 |
-| No Return Address Stack | 11 | 3.562 | -0.7% | 0.923 |
-| No Branch Target Buffer | 11 | 3.548 | -1.1% | 0.919 |
-| Minimal Scalar | 9 | 0.669 | -81.3% | 0.466 |
+| Configuration | CoreMark/MHz | IPC | Est. Fmax (MHz) | Est. CoreMark | LUTs | BRAMs |
+|---|---:|---:|---:|---:|---:|---:|
+| Compact Cached Scalar | 2.600 | 0.673 | 200.20 | 520.5 | 9,487 | 7 |
+| Low-BRAM Cached Scalar | 2.797 | 0.724 | 198.81 | 556.1 | 10,994 | 4.5 |
+| Performance Scalar | 2.942 | 0.762 | 200.12 | 588.8 | 11,227 | 17.5 |
+| High-IPC Cached Scalar | 3.064 | 0.793 | 200.04 | 612.9 | 13,590 | 27 |
+| Dual-Issue, Single Integer Lane | 3.664 | 0.949 | 196.12 | 718.6 | 14,495 | 19 |
+| Dual-Issue, 4K-Entry GShare | 4.005 | 1.038 | 200.04 | 801.2 | 16,109 | 19 |
+| Compact Cached Dual-Issue | 4.121 | 1.066 | 196.81 | 811.1 | 17,369 | 8 |
+| Performance Cached Dual-Issue | 4.225 | 1.093 | 200.16 | 845.7 | 17,666 | 13 |
+| Dual-Issue, 16K-Entry GShare | 4.313 | 1.117 | 197.98 | 853.9 | 16,194 | 20 |
+| Maximum Cached Throughput | 4.377 | 1.132 | 196.12 | 858.4 | 18,579 | 15 |
+| Maximum Logical Performance | 4.548 | 1.177 | 197.59 | 898.6 | 16,211 | 56 |
+| Maximum Absolute Throughput | 4.523 | 1.171 | 198.89 | 899.6 | 16,336 | 36 |
 
-All listed configurations passed benchmark verification.
+All listed configurations pass RISCOF and Vivado implementation flow.
 
 ## Reference
 See ``ARCHITECTURE.md`` for technical reference, design philosophy, and performance microarchitecture rationale. For a detailed log of architecture progression and changes, see ``Docs/ARCHITECTURE_HISTORY.md``.
