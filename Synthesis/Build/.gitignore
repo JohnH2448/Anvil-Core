@@ -1,3 +1,0 @@
-# Keep this directory, but never commit checkpoints or generated XDC.
-*
-!.gitignore
