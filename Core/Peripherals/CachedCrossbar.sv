@@ -1,5 +1,5 @@
 // CachedCrossbar: system crossbar for ENABLE_CACHES = 1 (the uncached
-// configuration keeps Crossbar.sv). Plan: Docs/CACHES.md.
+// configuration keeps Crossbar.sv).
 //
 // Two masters, each a single stream with one outstanding transaction (both
 // caches issue from flops): the D$ wins, the I$ waits. All priority between

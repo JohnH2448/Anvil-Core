@@ -49,7 +49,7 @@ package Parameters;
         2'b11
     };
     // Quotient bits the divider resolves per stage (radix 2^N, range 1..4)
-    parameter unsigned DIVIDER_AUTO_PIPE = 3;
+    parameter unsigned DIVIDER_AUTO_PIPE = 2;
     // FP loads forward to FP consumers only from the register file
     parameter bit FP_LOAD_RF_ONLY = 0; // need to use this when designing memory/float lanes and their ports
 
@@ -66,7 +66,7 @@ package Parameters;
     parameter bit ENABLE_GSHARE = 1;
     // GShare global history length in branches; the PHT has 2^GSHARE_GHR_DEPTH
     // entries (the index is the PC XOR the full history)
-    parameter unsigned GSHARE_GHR_DEPTH = 14;
+    parameter unsigned GSHARE_GHR_DEPTH = 16;
     // GShare PHT in block RAM (synchronous reads, read with the fetch request);
     // 0 = distributed (LUT) RAM with asynchronous reads
     parameter bit GSHARE_PHT_BRAM = 1;
@@ -85,7 +85,7 @@ package Parameters;
     // from the window address; the prediction stage verifies it
     parameter bit ENABLE_BTB = 1;
     // BTB entry count (power of two >= 2)
-    parameter unsigned BTB_ENTRIES = 64;
+    parameter unsigned BTB_ENTRIES = 128;
 
     // ------------------------------------------------------------ Memory system
 
@@ -100,7 +100,7 @@ package Parameters;
     parameter bit ENABLE_EARLY_WORD_FORWARD = 1; // 3.059 -> 2.84 CoreMark
 
     // ------------------------------------------------------------ Caches
-    // Memory mode (Docs/CACHES.md):
+    // Memory mode:
     //   0  bare BRAM: one initialized RAM of MAX_MEMORY_ADDRESS + 1 bytes, no
     //      caches. Drop-in FPGA build.
     //   1  cached: I$/D$ and one external memory bus out of SystemTop, no RAM
@@ -112,9 +112,9 @@ package Parameters;
     // 0: the current tightly coupled RAM and Crossbar, unchanged
     parameter bit ENABLE_CACHES = 1;
     // Instruction cache capacity in bytes (power of two)
-    parameter unsigned ICACHE_BYTES = 8192;
+    parameter unsigned ICACHE_BYTES = 16384;
     // Data cache capacity in bytes (power of two)
-    parameter unsigned DCACHE_BYTES = 8192;
+    parameter unsigned DCACHE_BYTES = 4096;
     // Line size in words for both caches (power of two, >= FETCH_WORDS + 1)
     parameter unsigned CACHE_LINE_WORDS = 8;
     // D$ store FIFO entries (write-through: every RAM-half store, drained to

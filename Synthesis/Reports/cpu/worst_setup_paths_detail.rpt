@@ -1,0 +1,1459 @@
+Checkpoint: C:/Users/johnc/Downloads/Anvil-Core/Synthesis/Build/cpu/cpu_routed.dcp
+Copyright 1986-2022 Xilinx, Inc. All Rights Reserved. Copyright 2022-2025 Advanced Micro Devices, Inc. All Rights Reserved.
+---------------------------------------------------------------------------------------------------------------------------------------------
+| Tool Version : Vivado v.2025.2 (win64) Build 6299465 Fri Nov 14 19:35:11 GMT 2025
+| Date         : Sun Dec  6 22:28:21 2026
+| Host         : JohnsComputer running 64-bit major release  (build 9200)
+| Command      : report_timing -delay_type max -max_paths 20 -nworst 1 -path_type full -input_pins -return_string
+| Design       : SystemTop
+| Device       : 7a100t-csg324
+| Speed File   : -3  PRODUCTION 1.23 2018-06-13
+| Design State : Routed
+---------------------------------------------------------------------------------------------------------------------------------------------
+
+Timing Report
+
+Slack (VIOLATED) :        -0.680ns  (required time - arrival time)
+  Source:                 core/frontend/fetch/return_stack.ras/frozen_reg/C
+                            (rising edge-triggered cell FDRE clocked by cpu_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Destination:            cached.icache/tag1_q_reg[0]/D
+                            (rising edge-triggered cell FDRE clocked by cpu_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Path Group:             cpu_clk
+  Path Type:              Setup (Max at Slow Process Corner)
+  Requirement:            5.000ns  (cpu_clk rise@5.000ns - cpu_clk rise@0.000ns)
+  Data Path Delay:        5.632ns  (logic 1.565ns (27.790%)  route 4.067ns (72.210%))
+  Logic Levels:           7  (CARRY4=1 LUT3=1 LUT5=1 LUT6=3 RAMD64E=1)
+  Clock Path Skew:        -0.043ns (DCD - SCD + CPR)
+    Destination Clock Delay (DCD):    1.256ns = ( 6.256 - 5.000 ) 
+    Source Clock Delay      (SCD):    1.365ns
+    Clock Pessimism Removal (CPR):    0.066ns
+  Clock Uncertainty:      0.035ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE
+    Total System Jitter     (TSJ):    0.071ns
+    Total Input Jitter      (TIJ):    0.000ns
+    Discrete Jitter          (DJ):    0.000ns
+    Phase Error              (PE):    0.000ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock cpu_clk rise edge)    0.000     0.000 r  
+                         propagated clock network latency
+                                                      1.365     1.365    
+    SLICE_X14Y21         FDRE                         0.000     1.365 r  core/frontend/fetch/return_stack.ras/frozen_reg/C
+    SLICE_X14Y21         FDRE (Prop_fdre_C_Q)         0.393     1.758 f  core/frontend/fetch/return_stack.ras/frozen_reg/Q
+                         net (fo=22, routed)          0.460     2.218    core/frontend/fetch/return_stack.ras/frozen
+    SLICE_X18Y21                                                      f  core/frontend/fetch/return_stack.ras/prediction_result[0][bp_redirect_pc][15]_i_3/I0
+    SLICE_X18Y21         LUT3 (Prop_lut3_I0_O)        0.097     2.315 r  core/frontend/fetch/return_stack.ras/prediction_result[0][bp_redirect_pc][15]_i_3/O
+                         net (fo=79, routed)          0.493     2.807    core/frontend/fetch/return_stack.ras/prediction_result[0][bp_redirect_pc][15]_i_3_n_0
+    SLICE_X16Y23                                                      r  core/frontend/fetch/return_stack.ras/staging_btb_target[3]_i_1/I1
+    SLICE_X16Y23         LUT5 (Prop_lut5_I1_O)        0.097     2.904 r  core/frontend/fetch/return_stack.ras/staging_btb_target[3]_i_1/O
+                         net (fo=2, routed)           0.545     3.449    core/frontend/fetch/queue/btb_table.btb/prefetch_pc_reg[3]_1[1]
+    SLICE_X16Y26                                                      r  core/frontend/fetch/queue/btb_table.btb/key_reg_0_63_0_0_i_20/I4
+    SLICE_X16Y26         LUT6 (Prop_lut6_I4_O)        0.097     3.546 r  core/frontend/fetch/queue/btb_table.btb/key_reg_0_63_0_0_i_20/O
+                         net (fo=3, routed)           0.516     4.062    core/backend/lanes[0].serial_lane.lane/prefetch_pc_reg[3]_0
+    SLICE_X16Y25                                                      r  core/backend/lanes[0].serial_lane.lane/key_reg_0_63_0_0_i_4/I1
+    SLICE_X16Y25         LUT6 (Prop_lut6_I1_O)        0.097     4.159 r  core/backend/lanes[0].serial_lane.lane/key_reg_0_63_0_0_i_4/O
+                         net (fo=44, routed)          0.435     4.593    core/backend/lanes[0].serial_lane.lane/DI[0]
+    SLICE_X15Y24                                                      r  core/backend/lanes[0].serial_lane.lane/word1_q_reg[3]_i_1/DI[1]
+    SLICE_X15Y24         CARRY4 (Prop_carry4_DI[1]_O[3])
+                                                      0.453     5.046 r  core/backend/lanes[0].serial_lane.lane/word1_q_reg[3]_i_1/O[3]
+                         net (fo=13, routed)          0.981     6.028    cached.icache/tags_reg_r2_0_63_0_2/ADDRA0
+    SLICE_X14Y27                                                      r  cached.icache/tags_reg_r2_0_63_0_2/RAMA/RADR0
+    SLICE_X14Y27         RAMD64E (Prop_ramd64e_RADR0_O)
+                                                      0.234     6.262 r  cached.icache/tags_reg_r2_0_63_0_2/RAMA/O
+                         net (fo=1, routed)           0.638     6.900    cached.icache/tags_reg_r2_0_63_0_2_n_0
+    SLICE_X13Y26                                                      r  cached.icache/tag1_q[0]_i_1/I5
+    SLICE_X13Y26         LUT6 (Prop_lut6_I5_O)        0.097     6.997 r  cached.icache/tag1_q[0]_i_1/O
+                         net (fo=1, routed)           0.000     6.997    cached.icache/tag1_q0[0]
+    SLICE_X13Y26         FDRE                                         r  cached.icache/tag1_q_reg[0]/D
+  -------------------------------------------------------------------    -------------------
+
+                         (clock cpu_clk rise edge)    5.000     5.000 r  
+                         propagated clock network latency
+                                                      1.256     6.256    
+                         clock pessimism              0.066     6.322    
+                         clock uncertainty           -0.035     6.287    
+    SLICE_X13Y26         FDRE (Setup_fdre_C_D)        0.030     6.317    cached.icache/tag1_q_reg[0]
+  -------------------------------------------------------------------
+                         required time                          6.317    
+                         arrival time                          -6.997    
+  -------------------------------------------------------------------
+                         slack                                 -0.680    
+
+Slack (VIOLATED) :        -0.569ns  (required time - arrival time)
+  Source:                 core/backend/lanes[0].serial_lane.lane/csr_sel_reg[6]/C
+                            (rising edge-triggered cell FDRE clocked by cpu_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Destination:            core/backend/integer_file/banks[1].bank_reg_r2_0_31_6_11/RAMC_D1/I
+                            (rising edge-triggered cell RAMD32 clocked by cpu_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Path Group:             cpu_clk
+  Path Type:              Setup (Max at Slow Process Corner)
+  Requirement:            5.000ns  (cpu_clk rise@5.000ns - cpu_clk rise@0.000ns)
+  Data Path Delay:        4.993ns  (logic 0.940ns (18.824%)  route 4.053ns (81.176%))
+  Logic Levels:           6  (LUT2=1 LUT5=3 LUT6=2)
+  Clock Path Skew:        -0.211ns (DCD - SCD + CPR)
+    Destination Clock Delay (DCD):    1.141ns = ( 6.141 - 5.000 ) 
+    Source Clock Delay      (SCD):    1.358ns
+    Clock Pessimism Removal (CPR):    0.006ns
+  Clock Uncertainty:      0.035ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE
+    Total System Jitter     (TSJ):    0.071ns
+    Total Input Jitter      (TIJ):    0.000ns
+    Discrete Jitter          (DJ):    0.000ns
+    Phase Error              (PE):    0.000ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock cpu_clk rise edge)    0.000     0.000 r  
+                         propagated clock network latency
+                                                      1.358     1.358    
+    SLICE_X61Y35         FDRE                         0.000     1.358 r  core/backend/lanes[0].serial_lane.lane/csr_sel_reg[6]/C
+    SLICE_X61Y35         FDRE (Prop_fdre_C_Q)         0.341     1.699 r  core/backend/lanes[0].serial_lane.lane/csr_sel_reg[6]/Q
+                         net (fo=36, routed)          0.756     2.455    core/backend/lanes[0].serial_lane.lane/p_0_in13_in
+    SLICE_X61Y33                                                      r  core/backend/lanes[0].serial_lane.lane/mtvec_base[11]_i_6/I1
+    SLICE_X61Y33         LUT5 (Prop_lut5_I1_O)        0.097     2.552 r  core/backend/lanes[0].serial_lane.lane/mtvec_base[11]_i_6/O
+                         net (fo=1, routed)           0.404     2.957    core/backend/lanes[0].serial_lane.lane/mtvec_base[11]_i_6_n_0
+    SLICE_X61Y35                                                      r  core/backend/lanes[0].serial_lane.lane/mtvec_base[11]_i_3/I0
+    SLICE_X61Y35         LUT5 (Prop_lut5_I0_O)        0.097     3.054 r  core/backend/lanes[0].serial_lane.lane/mtvec_base[11]_i_3/O
+                         net (fo=1, routed)           0.320     3.373    core/backend/lanes[0].serial_lane.lane/mtvec_base[11]_i_3_n_0
+    SLICE_X61Y35                                                      r  core/backend/lanes[0].serial_lane.lane/mtvec_base[11]_i_2/I0
+    SLICE_X61Y35         LUT5 (Prop_lut5_I0_O)        0.097     3.470 r  core/backend/lanes[0].serial_lane.lane/mtvec_base[11]_i_2/O
+                         net (fo=3, routed)           0.779     4.249    core/backend/lanes[0].serial_lane.lane/result_data[3]_141[11]
+    SLICE_X67Y44                                                      r  core/backend/lanes[0].serial_lane.lane/banks[1].bank_reg_r1_0_31_6_11_i_17/I2
+    SLICE_X67Y44         LUT6 (Prop_lut6_I2_O)        0.097     4.346 r  core/backend/lanes[0].serial_lane.lane/banks[1].bank_reg_r1_0_31_6_11_i_17/O
+                         net (fo=1, routed)           0.478     4.823    core/backend/lanes[2].integer_lane.lane/banks[1].bank_reg_r1_0_31_6_11_i_5
+    SLICE_X67Y48                                                      r  core/backend/lanes[2].integer_lane.lane/banks[1].bank_reg_r1_0_31_6_11_i_11/I5
+    SLICE_X67Y48         LUT6 (Prop_lut6_I5_O)        0.097     4.920 r  core/backend/lanes[2].integer_lane.lane/banks[1].bank_reg_r1_0_31_6_11_i_11/O
+                         net (fo=1, routed)           0.444     5.364    core/backend/integer_file/write_data[1][11]
+    SLICE_X67Y48                                                      r  core/backend/integer_file/banks[1].bank_reg_r1_0_31_6_11_i_5/I1
+    SLICE_X67Y48         LUT2 (Prop_lut2_I1_O)        0.114     5.478 r  core/backend/integer_file/banks[1].bank_reg_r1_0_31_6_11_i_5/O
+                         net (fo=5, routed)           0.873     6.351    core/backend/integer_file/banks[1].bank_reg_r2_0_31_6_11/DIC1
+    SLICE_X60Y53         RAMD32                                       r  core/backend/integer_file/banks[1].bank_reg_r2_0_31_6_11/RAMC_D1/I
+  -------------------------------------------------------------------    -------------------
+
+                         (clock cpu_clk rise edge)    5.000     5.000 r  
+                         propagated clock network latency
+                                                      1.141     6.141    
+                         clock pessimism              0.006     6.147    
+                         clock uncertainty           -0.035     6.112    
+    SLICE_X60Y53         RAMD32 (Setup_ramd32_CLK_I)
+                                                     -0.329     5.783    core/backend/integer_file/banks[1].bank_reg_r2_0_31_6_11/RAMC_D1
+  -------------------------------------------------------------------
+                         required time                          5.783    
+                         arrival time                          -6.351    
+  -------------------------------------------------------------------
+                         slack                                 -0.569    
+
+Slack (VIOLATED) :        -0.542ns  (required time - arrival time)
+  Source:                 core/frontend/fetch/return_stack.ras/frozen_reg/C
+                            (rising edge-triggered cell FDRE clocked by cpu_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Destination:            core/frontend/fetch/queue/btb_table.btb_hit_reg/D
+                            (rising edge-triggered cell FDRE clocked by cpu_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Path Group:             cpu_clk
+  Path Type:              Setup (Max at Slow Process Corner)
+  Requirement:            5.000ns  (cpu_clk rise@5.000ns - cpu_clk rise@0.000ns)
+  Data Path Delay:        5.492ns  (logic 1.615ns (29.405%)  route 3.877ns (70.595%))
+  Logic Levels:           8  (CARRY4=1 LUT3=1 LUT5=1 LUT6=4 RAMD64E=1)
+  Clock Path Skew:        -0.044ns (DCD - SCD + CPR)
+    Destination Clock Delay (DCD):    1.255ns = ( 6.255 - 5.000 ) 
+    Source Clock Delay      (SCD):    1.365ns
+    Clock Pessimism Removal (CPR):    0.066ns
+  Clock Uncertainty:      0.035ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE
+    Total System Jitter     (TSJ):    0.071ns
+    Total Input Jitter      (TIJ):    0.000ns
+    Discrete Jitter          (DJ):    0.000ns
+    Phase Error              (PE):    0.000ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock cpu_clk rise edge)    0.000     0.000 r  
+                         propagated clock network latency
+                                                      1.365     1.365    
+    SLICE_X14Y21         FDRE                         0.000     1.365 r  core/frontend/fetch/return_stack.ras/frozen_reg/C
+    SLICE_X14Y21         FDRE (Prop_fdre_C_Q)         0.393     1.758 f  core/frontend/fetch/return_stack.ras/frozen_reg/Q
+                         net (fo=22, routed)          0.460     2.218    core/frontend/fetch/return_stack.ras/frozen
+    SLICE_X18Y21                                                      f  core/frontend/fetch/return_stack.ras/prediction_result[0][bp_redirect_pc][15]_i_3/I0
+    SLICE_X18Y21         LUT3 (Prop_lut3_I0_O)        0.097     2.315 r  core/frontend/fetch/return_stack.ras/prediction_result[0][bp_redirect_pc][15]_i_3/O
+                         net (fo=79, routed)          0.493     2.807    core/frontend/fetch/return_stack.ras/prediction_result[0][bp_redirect_pc][15]_i_3_n_0
+    SLICE_X16Y23                                                      r  core/frontend/fetch/return_stack.ras/staging_btb_target[3]_i_1/I1
+    SLICE_X16Y23         LUT5 (Prop_lut5_I1_O)        0.097     2.904 r  core/frontend/fetch/return_stack.ras/staging_btb_target[3]_i_1/O
+                         net (fo=2, routed)           0.545     3.449    core/frontend/fetch/queue/btb_table.btb/prefetch_pc_reg[3]_1[1]
+    SLICE_X16Y26                                                      r  core/frontend/fetch/queue/btb_table.btb/key_reg_0_63_0_0_i_20/I4
+    SLICE_X16Y26         LUT6 (Prop_lut6_I4_O)        0.097     3.546 r  core/frontend/fetch/queue/btb_table.btb/key_reg_0_63_0_0_i_20/O
+                         net (fo=3, routed)           0.516     4.062    core/backend/lanes[0].serial_lane.lane/prefetch_pc_reg[3]_0
+    SLICE_X16Y25                                                      r  core/backend/lanes[0].serial_lane.lane/key_reg_0_63_0_0_i_4/I1
+    SLICE_X16Y25         LUT6 (Prop_lut6_I1_O)        0.097     4.159 r  core/backend/lanes[0].serial_lane.lane/key_reg_0_63_0_0_i_4/O
+                         net (fo=44, routed)          0.776     4.935    core/frontend/fetch/queue/btb_table.btb/key_reg_0_63_0_0/DPRA2
+    SLICE_X14Y23                                                      r  core/frontend/fetch/queue/btb_table.btb/key_reg_0_63_0_0/DP/RADR2
+    SLICE_X14Y23         RAMD64E (Prop_ramd64e_RADR2_O)
+                                                      0.097     5.032 r  core/frontend/fetch/queue/btb_table.btb/key_reg_0_63_0_0/DP/O
+                         net (fo=1, routed)           0.782     5.814    core/frontend/fetch/queue/btb_table.btb/hit1[0]
+    SLICE_X15Y23                                                      r  core/frontend/fetch/queue/btb_table.btb/btb_table.btb_hit_i_21/I0
+    SLICE_X15Y23         LUT6 (Prop_lut6_I0_O)        0.097     5.911 r  core/frontend/fetch/queue/btb_table.btb/btb_table.btb_hit_i_21/O
+                         net (fo=1, routed)           0.000     5.911    core/frontend/fetch/queue/btb_table.btb/btb_table.btb_hit_i_21_n_0
+    SLICE_X15Y23                                                      r  core/frontend/fetch/queue/btb_table.btb/btb_table.btb_hit_reg_i_6/S[0]
+    SLICE_X15Y23         CARRY4 (Prop_carry4_S[0]_CO[2])
+                                                      0.403     6.314 r  core/frontend/fetch/queue/btb_table.btb/btb_table.btb_hit_reg_i_6/CO[2]
+                         net (fo=1, routed)           0.306     6.620    core/frontend/fetch/queue/btb_table.btb/hit0
+    SLICE_X16Y24                                                      r  core/frontend/fetch/queue/btb_table.btb/btb_table.btb_hit_i_2/I5
+    SLICE_X16Y24         LUT6 (Prop_lut6_I5_O)        0.237     6.857 r  core/frontend/fetch/queue/btb_table.btb/btb_table.btb_hit_i_2/O
+                         net (fo=1, routed)           0.000     6.857    core/frontend/fetch/queue/btb_table.lookup_hit
+    SLICE_X16Y24         FDRE                                         r  core/frontend/fetch/queue/btb_table.btb_hit_reg/D
+  -------------------------------------------------------------------    -------------------
+
+                         (clock cpu_clk rise edge)    5.000     5.000 r  
+                         propagated clock network latency
+                                                      1.255     6.255    
+                         clock pessimism              0.066     6.321    
+                         clock uncertainty           -0.035     6.286    
+    SLICE_X16Y24         FDRE (Setup_fdre_C_D)        0.030     6.316    core/frontend/fetch/queue/btb_table.btb_hit_reg
+  -------------------------------------------------------------------
+                         required time                          6.316    
+                         arrival time                          -6.857    
+  -------------------------------------------------------------------
+                         slack                                 -0.542    
+
+Slack (VIOLATED) :        -0.534ns  (required time - arrival time)
+  Source:                 core/frontend/fetch/return_stack.ras/frozen_reg/C
+                            (rising edge-triggered cell FDRE clocked by cpu_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Destination:            cached.icache/tag1_q_reg[1]/D
+                            (rising edge-triggered cell FDRE clocked by cpu_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Path Group:             cpu_clk
+  Path Type:              Setup (Max at Slow Process Corner)
+  Requirement:            5.000ns  (cpu_clk rise@5.000ns - cpu_clk rise@0.000ns)
+  Data Path Delay:        5.488ns  (logic 1.565ns (28.519%)  route 3.923ns (71.481%))
+  Logic Levels:           7  (CARRY4=1 LUT3=1 LUT5=1 LUT6=3 RAMD64E=1)
+  Clock Path Skew:        -0.043ns (DCD - SCD + CPR)
+    Destination Clock Delay (DCD):    1.256ns = ( 6.256 - 5.000 ) 
+    Source Clock Delay      (SCD):    1.365ns
+    Clock Pessimism Removal (CPR):    0.066ns
+  Clock Uncertainty:      0.035ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE
+    Total System Jitter     (TSJ):    0.071ns
+    Total Input Jitter      (TIJ):    0.000ns
+    Discrete Jitter          (DJ):    0.000ns
+    Phase Error              (PE):    0.000ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock cpu_clk rise edge)    0.000     0.000 r  
+                         propagated clock network latency
+                                                      1.365     1.365    
+    SLICE_X14Y21         FDRE                         0.000     1.365 r  core/frontend/fetch/return_stack.ras/frozen_reg/C
+    SLICE_X14Y21         FDRE (Prop_fdre_C_Q)         0.393     1.758 f  core/frontend/fetch/return_stack.ras/frozen_reg/Q
+                         net (fo=22, routed)          0.460     2.218    core/frontend/fetch/return_stack.ras/frozen
+    SLICE_X18Y21                                                      f  core/frontend/fetch/return_stack.ras/prediction_result[0][bp_redirect_pc][15]_i_3/I0
+    SLICE_X18Y21         LUT3 (Prop_lut3_I0_O)        0.097     2.315 r  core/frontend/fetch/return_stack.ras/prediction_result[0][bp_redirect_pc][15]_i_3/O
+                         net (fo=79, routed)          0.493     2.807    core/frontend/fetch/return_stack.ras/prediction_result[0][bp_redirect_pc][15]_i_3_n_0
+    SLICE_X16Y23                                                      r  core/frontend/fetch/return_stack.ras/staging_btb_target[3]_i_1/I1
+    SLICE_X16Y23         LUT5 (Prop_lut5_I1_O)        0.097     2.904 r  core/frontend/fetch/return_stack.ras/staging_btb_target[3]_i_1/O
+                         net (fo=2, routed)           0.545     3.449    core/frontend/fetch/queue/btb_table.btb/prefetch_pc_reg[3]_1[1]
+    SLICE_X16Y26                                                      r  core/frontend/fetch/queue/btb_table.btb/key_reg_0_63_0_0_i_20/I4
+    SLICE_X16Y26         LUT6 (Prop_lut6_I4_O)        0.097     3.546 r  core/frontend/fetch/queue/btb_table.btb/key_reg_0_63_0_0_i_20/O
+                         net (fo=3, routed)           0.516     4.062    core/backend/lanes[0].serial_lane.lane/prefetch_pc_reg[3]_0
+    SLICE_X16Y25                                                      r  core/backend/lanes[0].serial_lane.lane/key_reg_0_63_0_0_i_4/I1
+    SLICE_X16Y25         LUT6 (Prop_lut6_I1_O)        0.097     4.159 r  core/backend/lanes[0].serial_lane.lane/key_reg_0_63_0_0_i_4/O
+                         net (fo=44, routed)          0.435     4.593    core/backend/lanes[0].serial_lane.lane/DI[0]
+    SLICE_X15Y24                                                      r  core/backend/lanes[0].serial_lane.lane/word1_q_reg[3]_i_1/DI[1]
+    SLICE_X15Y24         CARRY4 (Prop_carry4_DI[1]_O[3])
+                                                      0.453     5.046 r  core/backend/lanes[0].serial_lane.lane/word1_q_reg[3]_i_1/O[3]
+                         net (fo=13, routed)          0.991     6.037    cached.icache/tags_reg_r2_128_191_0_2/ADDRB0
+    SLICE_X12Y26                                                      r  cached.icache/tags_reg_r2_128_191_0_2/RAMB/RADR0
+    SLICE_X12Y26         RAMD64E (Prop_ramd64e_RADR0_O)
+                                                      0.234     6.271 r  cached.icache/tags_reg_r2_128_191_0_2/RAMB/O
+                         net (fo=1, routed)           0.485     6.756    cached.icache/tags_reg_r2_128_191_0_2_n_1
+    SLICE_X13Y26                                                      r  cached.icache/tag1_q[1]_i_1/I1
+    SLICE_X13Y26         LUT6 (Prop_lut6_I1_O)        0.097     6.853 r  cached.icache/tag1_q[1]_i_1/O
+                         net (fo=1, routed)           0.000     6.853    cached.icache/tag1_q0[1]
+    SLICE_X13Y26         FDRE                                         r  cached.icache/tag1_q_reg[1]/D
+  -------------------------------------------------------------------    -------------------
+
+                         (clock cpu_clk rise edge)    5.000     5.000 r  
+                         propagated clock network latency
+                                                      1.256     6.256    
+                         clock pessimism              0.066     6.322    
+                         clock uncertainty           -0.035     6.287    
+    SLICE_X13Y26         FDRE (Setup_fdre_C_D)        0.032     6.319    cached.icache/tag1_q_reg[1]
+  -------------------------------------------------------------------
+                         required time                          6.319    
+                         arrival time                          -6.853    
+  -------------------------------------------------------------------
+                         slack                                 -0.534    
+
+Slack (VIOLATED) :        -0.495ns  (required time - arrival time)
+  Source:                 core/backend/lanes[3].memory_lane.lane/decoder_payload_reg[1][common][immediate][3]/C
+                            (rising edge-triggered cell FDRE clocked by cpu_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Destination:            cached.dcache/miss_line_reg[15]/CE
+                            (rising edge-triggered cell FDRE clocked by cpu_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Path Group:             cpu_clk
+  Path Type:              Setup (Max at Slow Process Corner)
+  Requirement:            5.000ns  (cpu_clk rise@5.000ns - cpu_clk rise@0.000ns)
+  Data Path Delay:        5.267ns  (logic 1.777ns (33.740%)  route 3.490ns (66.260%))
+  Logic Levels:           9  (CARRY4=2 LUT2=1 LUT3=1 LUT5=1 LUT6=3 RAMD64E=1)
+  Clock Path Skew:        -0.043ns (DCD - SCD + CPR)
+    Destination Clock Delay (DCD):    1.268ns = ( 6.268 - 5.000 ) 
+    Source Clock Delay      (SCD):    1.377ns
+    Clock Pessimism Removal (CPR):    0.066ns
+  Clock Uncertainty:      0.035ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE
+    Total System Jitter     (TSJ):    0.071ns
+    Total Input Jitter      (TIJ):    0.000ns
+    Discrete Jitter          (DJ):    0.000ns
+    Phase Error              (PE):    0.000ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock cpu_clk rise edge)    0.000     0.000 r  
+                         propagated clock network latency
+                                                      1.377     1.377    
+    SLICE_X16Y39         FDRE                         0.000     1.377 r  core/backend/lanes[3].memory_lane.lane/decoder_payload_reg[1][common][immediate][3]/C
+    SLICE_X16Y39         FDRE (Prop_fdre_C_Q)         0.313     1.690 r  core/backend/lanes[3].memory_lane.lane/decoder_payload_reg[1][common][immediate][3]/Q
+                         net (fo=1, routed)           0.391     2.081    core/backend/lanes[3].memory_lane.lane/decoder_payload_reg[1][common][immediate][3]
+    SLICE_X17Y39                                                      r  core/backend/lanes[3].memory_lane.lane/queue[0][address][3]_i_2/I1
+    SLICE_X17Y39         LUT2 (Prop_lut2_I1_O)        0.215     2.296 r  core/backend/lanes[3].memory_lane.lane/queue[0][address][3]_i_2/O
+                         net (fo=1, routed)           0.000     2.296    core/backend/lanes[3].memory_lane.lane/queue[0][address][3]_i_2_n_0
+    SLICE_X17Y39                                                      r  core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][3]_i_1/S[3]
+    SLICE_X17Y39         CARRY4 (Prop_carry4_S[3]_CO[3])
+                                                      0.299     2.595 r  core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][3]_i_1/CO[3]
+                         net (fo=1, routed)           0.000     2.595    core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][3]_i_1_n_0
+    SLICE_X17Y40                                                      r  core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][7]_i_1/CI
+    SLICE_X17Y40         CARRY4 (Prop_carry4_CI_O[1])
+                                                      0.240     2.835 r  core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][7]_i_1/O[1]
+                         net (fo=84, routed)          0.954     3.789    cached.dcache/tags_reg_r1_128_191_0_2/ADDRB0
+    SLICE_X14Y41                                                      r  cached.dcache/tags_reg_r1_128_191_0_2/RAMB/RADR0
+    SLICE_X14Y41         RAMD64E (Prop_ramd64e_RADR0_O)
+                                                      0.225     4.014 r  cached.dcache/tags_reg_r1_128_191_0_2/RAMB/O
+                         net (fo=1, routed)           0.638     4.652    cached.dcache/tags_reg_r1_128_191_0_2_n_1
+    SLICE_X19Y42                                                      r  cached.dcache/miss_line[26]_i_31/I1
+    SLICE_X19Y42         LUT6 (Prop_lut6_I1_O)        0.097     4.749 r  cached.dcache/miss_line[26]_i_31/O
+                         net (fo=1, routed)           0.450     5.199    cached.dcache/hit_direct2[1]
+    SLICE_X18Y43                                                      r  cached.dcache/miss_line[26]_i_11/I5
+    SLICE_X18Y43         LUT6 (Prop_lut6_I5_O)        0.097     5.296 f  cached.dcache/miss_line[26]_i_11/O
+                         net (fo=1, routed)           0.101     5.397    cached.dcache/hit_direct1
+    SLICE_X18Y43                                                      f  cached.dcache/miss_line[26]_i_6/I0
+    SLICE_X18Y43         LUT3 (Prop_lut3_I0_O)        0.097     5.494 f  cached.dcache/miss_line[26]_i_6/O
+                         net (fo=1, routed)           0.219     5.713    cached.dcache/miss_line[26]_i_6_n_0
+    SLICE_X20Y43                                                      f  cached.dcache/miss_line[26]_i_3/I3
+    SLICE_X20Y43         LUT6 (Prop_lut6_I3_O)        0.097     5.810 f  cached.dcache/miss_line[26]_i_3/O
+                         net (fo=6, routed)           0.325     6.135    core/backend/memory_bus.lsu/hit
+    SLICE_X20Y42                                                      f  core/backend/memory_bus.lsu/miss_line[26]_i_1/I4
+    SLICE_X20Y42         LUT5 (Prop_lut5_I4_O)        0.097     6.232 r  core/backend/memory_bus.lsu/miss_line[26]_i_1/O
+                         net (fo=46, routed)          0.412     6.644    cached.dcache/load_miss
+    SLICE_X24Y41         FDRE                                         r  cached.dcache/miss_line_reg[15]/CE
+  -------------------------------------------------------------------    -------------------
+
+                         (clock cpu_clk rise edge)    5.000     5.000 r  
+                         propagated clock network latency
+                                                      1.268     6.268    
+                         clock pessimism              0.066     6.334    
+                         clock uncertainty           -0.035     6.299    
+    SLICE_X24Y41         FDRE (Setup_fdre_C_CE)      -0.150     6.149    cached.dcache/miss_line_reg[15]
+  -------------------------------------------------------------------
+                         required time                          6.149    
+                         arrival time                          -6.644    
+  -------------------------------------------------------------------
+                         slack                                 -0.495    
+
+Slack (VIOLATED) :        -0.495ns  (required time - arrival time)
+  Source:                 core/backend/lanes[3].memory_lane.lane/decoder_payload_reg[1][common][immediate][3]/C
+                            (rising edge-triggered cell FDRE clocked by cpu_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Destination:            cached.dcache/miss_line_reg[5]_rep/CE
+                            (rising edge-triggered cell FDRE clocked by cpu_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Path Group:             cpu_clk
+  Path Type:              Setup (Max at Slow Process Corner)
+  Requirement:            5.000ns  (cpu_clk rise@5.000ns - cpu_clk rise@0.000ns)
+  Data Path Delay:        5.267ns  (logic 1.777ns (33.740%)  route 3.490ns (66.260%))
+  Logic Levels:           9  (CARRY4=2 LUT2=1 LUT3=1 LUT5=1 LUT6=3 RAMD64E=1)
+  Clock Path Skew:        -0.043ns (DCD - SCD + CPR)
+    Destination Clock Delay (DCD):    1.268ns = ( 6.268 - 5.000 ) 
+    Source Clock Delay      (SCD):    1.377ns
+    Clock Pessimism Removal (CPR):    0.066ns
+  Clock Uncertainty:      0.035ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE
+    Total System Jitter     (TSJ):    0.071ns
+    Total Input Jitter      (TIJ):    0.000ns
+    Discrete Jitter          (DJ):    0.000ns
+    Phase Error              (PE):    0.000ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock cpu_clk rise edge)    0.000     0.000 r  
+                         propagated clock network latency
+                                                      1.377     1.377    
+    SLICE_X16Y39         FDRE                         0.000     1.377 r  core/backend/lanes[3].memory_lane.lane/decoder_payload_reg[1][common][immediate][3]/C
+    SLICE_X16Y39         FDRE (Prop_fdre_C_Q)         0.313     1.690 r  core/backend/lanes[3].memory_lane.lane/decoder_payload_reg[1][common][immediate][3]/Q
+                         net (fo=1, routed)           0.391     2.081    core/backend/lanes[3].memory_lane.lane/decoder_payload_reg[1][common][immediate][3]
+    SLICE_X17Y39                                                      r  core/backend/lanes[3].memory_lane.lane/queue[0][address][3]_i_2/I1
+    SLICE_X17Y39         LUT2 (Prop_lut2_I1_O)        0.215     2.296 r  core/backend/lanes[3].memory_lane.lane/queue[0][address][3]_i_2/O
+                         net (fo=1, routed)           0.000     2.296    core/backend/lanes[3].memory_lane.lane/queue[0][address][3]_i_2_n_0
+    SLICE_X17Y39                                                      r  core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][3]_i_1/S[3]
+    SLICE_X17Y39         CARRY4 (Prop_carry4_S[3]_CO[3])
+                                                      0.299     2.595 r  core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][3]_i_1/CO[3]
+                         net (fo=1, routed)           0.000     2.595    core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][3]_i_1_n_0
+    SLICE_X17Y40                                                      r  core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][7]_i_1/CI
+    SLICE_X17Y40         CARRY4 (Prop_carry4_CI_O[1])
+                                                      0.240     2.835 r  core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][7]_i_1/O[1]
+                         net (fo=84, routed)          0.954     3.789    cached.dcache/tags_reg_r1_128_191_0_2/ADDRB0
+    SLICE_X14Y41                                                      r  cached.dcache/tags_reg_r1_128_191_0_2/RAMB/RADR0
+    SLICE_X14Y41         RAMD64E (Prop_ramd64e_RADR0_O)
+                                                      0.225     4.014 r  cached.dcache/tags_reg_r1_128_191_0_2/RAMB/O
+                         net (fo=1, routed)           0.638     4.652    cached.dcache/tags_reg_r1_128_191_0_2_n_1
+    SLICE_X19Y42                                                      r  cached.dcache/miss_line[26]_i_31/I1
+    SLICE_X19Y42         LUT6 (Prop_lut6_I1_O)        0.097     4.749 r  cached.dcache/miss_line[26]_i_31/O
+                         net (fo=1, routed)           0.450     5.199    cached.dcache/hit_direct2[1]
+    SLICE_X18Y43                                                      r  cached.dcache/miss_line[26]_i_11/I5
+    SLICE_X18Y43         LUT6 (Prop_lut6_I5_O)        0.097     5.296 f  cached.dcache/miss_line[26]_i_11/O
+                         net (fo=1, routed)           0.101     5.397    cached.dcache/hit_direct1
+    SLICE_X18Y43                                                      f  cached.dcache/miss_line[26]_i_6/I0
+    SLICE_X18Y43         LUT3 (Prop_lut3_I0_O)        0.097     5.494 f  cached.dcache/miss_line[26]_i_6/O
+                         net (fo=1, routed)           0.219     5.713    cached.dcache/miss_line[26]_i_6_n_0
+    SLICE_X20Y43                                                      f  cached.dcache/miss_line[26]_i_3/I3
+    SLICE_X20Y43         LUT6 (Prop_lut6_I3_O)        0.097     5.810 f  cached.dcache/miss_line[26]_i_3/O
+                         net (fo=6, routed)           0.325     6.135    core/backend/memory_bus.lsu/hit
+    SLICE_X20Y42                                                      f  core/backend/memory_bus.lsu/miss_line[26]_i_1/I4
+    SLICE_X20Y42         LUT5 (Prop_lut5_I4_O)        0.097     6.232 r  core/backend/memory_bus.lsu/miss_line[26]_i_1/O
+                         net (fo=46, routed)          0.412     6.644    cached.dcache/load_miss
+    SLICE_X24Y41         FDRE                                         r  cached.dcache/miss_line_reg[5]_rep/CE
+  -------------------------------------------------------------------    -------------------
+
+                         (clock cpu_clk rise edge)    5.000     5.000 r  
+                         propagated clock network latency
+                                                      1.268     6.268    
+                         clock pessimism              0.066     6.334    
+                         clock uncertainty           -0.035     6.299    
+    SLICE_X24Y41         FDRE (Setup_fdre_C_CE)      -0.150     6.149    cached.dcache/miss_line_reg[5]_rep
+  -------------------------------------------------------------------
+                         required time                          6.149    
+                         arrival time                          -6.644    
+  -------------------------------------------------------------------
+                         slack                                 -0.495    
+
+Slack (VIOLATED) :        -0.495ns  (required time - arrival time)
+  Source:                 core/backend/lanes[3].memory_lane.lane/decoder_payload_reg[1][common][immediate][3]/C
+                            (rising edge-triggered cell FDRE clocked by cpu_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Destination:            cached.dcache/miss_line_reg[5]_rep__0/CE
+                            (rising edge-triggered cell FDRE clocked by cpu_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Path Group:             cpu_clk
+  Path Type:              Setup (Max at Slow Process Corner)
+  Requirement:            5.000ns  (cpu_clk rise@5.000ns - cpu_clk rise@0.000ns)
+  Data Path Delay:        5.267ns  (logic 1.777ns (33.740%)  route 3.490ns (66.260%))
+  Logic Levels:           9  (CARRY4=2 LUT2=1 LUT3=1 LUT5=1 LUT6=3 RAMD64E=1)
+  Clock Path Skew:        -0.043ns (DCD - SCD + CPR)
+    Destination Clock Delay (DCD):    1.268ns = ( 6.268 - 5.000 ) 
+    Source Clock Delay      (SCD):    1.377ns
+    Clock Pessimism Removal (CPR):    0.066ns
+  Clock Uncertainty:      0.035ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE
+    Total System Jitter     (TSJ):    0.071ns
+    Total Input Jitter      (TIJ):    0.000ns
+    Discrete Jitter          (DJ):    0.000ns
+    Phase Error              (PE):    0.000ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock cpu_clk rise edge)    0.000     0.000 r  
+                         propagated clock network latency
+                                                      1.377     1.377    
+    SLICE_X16Y39         FDRE                         0.000     1.377 r  core/backend/lanes[3].memory_lane.lane/decoder_payload_reg[1][common][immediate][3]/C
+    SLICE_X16Y39         FDRE (Prop_fdre_C_Q)         0.313     1.690 r  core/backend/lanes[3].memory_lane.lane/decoder_payload_reg[1][common][immediate][3]/Q
+                         net (fo=1, routed)           0.391     2.081    core/backend/lanes[3].memory_lane.lane/decoder_payload_reg[1][common][immediate][3]
+    SLICE_X17Y39                                                      r  core/backend/lanes[3].memory_lane.lane/queue[0][address][3]_i_2/I1
+    SLICE_X17Y39         LUT2 (Prop_lut2_I1_O)        0.215     2.296 r  core/backend/lanes[3].memory_lane.lane/queue[0][address][3]_i_2/O
+                         net (fo=1, routed)           0.000     2.296    core/backend/lanes[3].memory_lane.lane/queue[0][address][3]_i_2_n_0
+    SLICE_X17Y39                                                      r  core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][3]_i_1/S[3]
+    SLICE_X17Y39         CARRY4 (Prop_carry4_S[3]_CO[3])
+                                                      0.299     2.595 r  core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][3]_i_1/CO[3]
+                         net (fo=1, routed)           0.000     2.595    core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][3]_i_1_n_0
+    SLICE_X17Y40                                                      r  core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][7]_i_1/CI
+    SLICE_X17Y40         CARRY4 (Prop_carry4_CI_O[1])
+                                                      0.240     2.835 r  core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][7]_i_1/O[1]
+                         net (fo=84, routed)          0.954     3.789    cached.dcache/tags_reg_r1_128_191_0_2/ADDRB0
+    SLICE_X14Y41                                                      r  cached.dcache/tags_reg_r1_128_191_0_2/RAMB/RADR0
+    SLICE_X14Y41         RAMD64E (Prop_ramd64e_RADR0_O)
+                                                      0.225     4.014 r  cached.dcache/tags_reg_r1_128_191_0_2/RAMB/O
+                         net (fo=1, routed)           0.638     4.652    cached.dcache/tags_reg_r1_128_191_0_2_n_1
+    SLICE_X19Y42                                                      r  cached.dcache/miss_line[26]_i_31/I1
+    SLICE_X19Y42         LUT6 (Prop_lut6_I1_O)        0.097     4.749 r  cached.dcache/miss_line[26]_i_31/O
+                         net (fo=1, routed)           0.450     5.199    cached.dcache/hit_direct2[1]
+    SLICE_X18Y43                                                      r  cached.dcache/miss_line[26]_i_11/I5
+    SLICE_X18Y43         LUT6 (Prop_lut6_I5_O)        0.097     5.296 f  cached.dcache/miss_line[26]_i_11/O
+                         net (fo=1, routed)           0.101     5.397    cached.dcache/hit_direct1
+    SLICE_X18Y43                                                      f  cached.dcache/miss_line[26]_i_6/I0
+    SLICE_X18Y43         LUT3 (Prop_lut3_I0_O)        0.097     5.494 f  cached.dcache/miss_line[26]_i_6/O
+                         net (fo=1, routed)           0.219     5.713    cached.dcache/miss_line[26]_i_6_n_0
+    SLICE_X20Y43                                                      f  cached.dcache/miss_line[26]_i_3/I3
+    SLICE_X20Y43         LUT6 (Prop_lut6_I3_O)        0.097     5.810 f  cached.dcache/miss_line[26]_i_3/O
+                         net (fo=6, routed)           0.325     6.135    core/backend/memory_bus.lsu/hit
+    SLICE_X20Y42                                                      f  core/backend/memory_bus.lsu/miss_line[26]_i_1/I4
+    SLICE_X20Y42         LUT5 (Prop_lut5_I4_O)        0.097     6.232 r  core/backend/memory_bus.lsu/miss_line[26]_i_1/O
+                         net (fo=46, routed)          0.412     6.644    cached.dcache/load_miss
+    SLICE_X24Y41         FDRE                                         r  cached.dcache/miss_line_reg[5]_rep__0/CE
+  -------------------------------------------------------------------    -------------------
+
+                         (clock cpu_clk rise edge)    5.000     5.000 r  
+                         propagated clock network latency
+                                                      1.268     6.268    
+                         clock pessimism              0.066     6.334    
+                         clock uncertainty           -0.035     6.299    
+    SLICE_X24Y41         FDRE (Setup_fdre_C_CE)      -0.150     6.149    cached.dcache/miss_line_reg[5]_rep__0
+  -------------------------------------------------------------------
+                         required time                          6.149    
+                         arrival time                          -6.644    
+  -------------------------------------------------------------------
+                         slack                                 -0.495    
+
+Slack (VIOLATED) :        -0.495ns  (required time - arrival time)
+  Source:                 core/backend/lanes[3].memory_lane.lane/decoder_payload_reg[1][common][immediate][3]/C
+                            (rising edge-triggered cell FDRE clocked by cpu_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Destination:            cached.dcache/miss_line_reg[5]_rep__2/CE
+                            (rising edge-triggered cell FDRE clocked by cpu_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Path Group:             cpu_clk
+  Path Type:              Setup (Max at Slow Process Corner)
+  Requirement:            5.000ns  (cpu_clk rise@5.000ns - cpu_clk rise@0.000ns)
+  Data Path Delay:        5.267ns  (logic 1.777ns (33.740%)  route 3.490ns (66.260%))
+  Logic Levels:           9  (CARRY4=2 LUT2=1 LUT3=1 LUT5=1 LUT6=3 RAMD64E=1)
+  Clock Path Skew:        -0.043ns (DCD - SCD + CPR)
+    Destination Clock Delay (DCD):    1.268ns = ( 6.268 - 5.000 ) 
+    Source Clock Delay      (SCD):    1.377ns
+    Clock Pessimism Removal (CPR):    0.066ns
+  Clock Uncertainty:      0.035ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE
+    Total System Jitter     (TSJ):    0.071ns
+    Total Input Jitter      (TIJ):    0.000ns
+    Discrete Jitter          (DJ):    0.000ns
+    Phase Error              (PE):    0.000ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock cpu_clk rise edge)    0.000     0.000 r  
+                         propagated clock network latency
+                                                      1.377     1.377    
+    SLICE_X16Y39         FDRE                         0.000     1.377 r  core/backend/lanes[3].memory_lane.lane/decoder_payload_reg[1][common][immediate][3]/C
+    SLICE_X16Y39         FDRE (Prop_fdre_C_Q)         0.313     1.690 r  core/backend/lanes[3].memory_lane.lane/decoder_payload_reg[1][common][immediate][3]/Q
+                         net (fo=1, routed)           0.391     2.081    core/backend/lanes[3].memory_lane.lane/decoder_payload_reg[1][common][immediate][3]
+    SLICE_X17Y39                                                      r  core/backend/lanes[3].memory_lane.lane/queue[0][address][3]_i_2/I1
+    SLICE_X17Y39         LUT2 (Prop_lut2_I1_O)        0.215     2.296 r  core/backend/lanes[3].memory_lane.lane/queue[0][address][3]_i_2/O
+                         net (fo=1, routed)           0.000     2.296    core/backend/lanes[3].memory_lane.lane/queue[0][address][3]_i_2_n_0
+    SLICE_X17Y39                                                      r  core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][3]_i_1/S[3]
+    SLICE_X17Y39         CARRY4 (Prop_carry4_S[3]_CO[3])
+                                                      0.299     2.595 r  core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][3]_i_1/CO[3]
+                         net (fo=1, routed)           0.000     2.595    core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][3]_i_1_n_0
+    SLICE_X17Y40                                                      r  core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][7]_i_1/CI
+    SLICE_X17Y40         CARRY4 (Prop_carry4_CI_O[1])
+                                                      0.240     2.835 r  core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][7]_i_1/O[1]
+                         net (fo=84, routed)          0.954     3.789    cached.dcache/tags_reg_r1_128_191_0_2/ADDRB0
+    SLICE_X14Y41                                                      r  cached.dcache/tags_reg_r1_128_191_0_2/RAMB/RADR0
+    SLICE_X14Y41         RAMD64E (Prop_ramd64e_RADR0_O)
+                                                      0.225     4.014 r  cached.dcache/tags_reg_r1_128_191_0_2/RAMB/O
+                         net (fo=1, routed)           0.638     4.652    cached.dcache/tags_reg_r1_128_191_0_2_n_1
+    SLICE_X19Y42                                                      r  cached.dcache/miss_line[26]_i_31/I1
+    SLICE_X19Y42         LUT6 (Prop_lut6_I1_O)        0.097     4.749 r  cached.dcache/miss_line[26]_i_31/O
+                         net (fo=1, routed)           0.450     5.199    cached.dcache/hit_direct2[1]
+    SLICE_X18Y43                                                      r  cached.dcache/miss_line[26]_i_11/I5
+    SLICE_X18Y43         LUT6 (Prop_lut6_I5_O)        0.097     5.296 f  cached.dcache/miss_line[26]_i_11/O
+                         net (fo=1, routed)           0.101     5.397    cached.dcache/hit_direct1
+    SLICE_X18Y43                                                      f  cached.dcache/miss_line[26]_i_6/I0
+    SLICE_X18Y43         LUT3 (Prop_lut3_I0_O)        0.097     5.494 f  cached.dcache/miss_line[26]_i_6/O
+                         net (fo=1, routed)           0.219     5.713    cached.dcache/miss_line[26]_i_6_n_0
+    SLICE_X20Y43                                                      f  cached.dcache/miss_line[26]_i_3/I3
+    SLICE_X20Y43         LUT6 (Prop_lut6_I3_O)        0.097     5.810 f  cached.dcache/miss_line[26]_i_3/O
+                         net (fo=6, routed)           0.325     6.135    core/backend/memory_bus.lsu/hit
+    SLICE_X20Y42                                                      f  core/backend/memory_bus.lsu/miss_line[26]_i_1/I4
+    SLICE_X20Y42         LUT5 (Prop_lut5_I4_O)        0.097     6.232 r  core/backend/memory_bus.lsu/miss_line[26]_i_1/O
+                         net (fo=46, routed)          0.412     6.644    cached.dcache/load_miss
+    SLICE_X24Y41         FDRE                                         r  cached.dcache/miss_line_reg[5]_rep__2/CE
+  -------------------------------------------------------------------    -------------------
+
+                         (clock cpu_clk rise edge)    5.000     5.000 r  
+                         propagated clock network latency
+                                                      1.268     6.268    
+                         clock pessimism              0.066     6.334    
+                         clock uncertainty           -0.035     6.299    
+    SLICE_X24Y41         FDRE (Setup_fdre_C_CE)      -0.150     6.149    cached.dcache/miss_line_reg[5]_rep__2
+  -------------------------------------------------------------------
+                         required time                          6.149    
+                         arrival time                          -6.644    
+  -------------------------------------------------------------------
+                         slack                                 -0.495    
+
+Slack (VIOLATED) :        -0.495ns  (required time - arrival time)
+  Source:                 core/backend/lanes[3].memory_lane.lane/decoder_payload_reg[1][common][immediate][3]/C
+                            (rising edge-triggered cell FDRE clocked by cpu_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Destination:            cached.dcache/miss_line_reg[6]_rep__0/CE
+                            (rising edge-triggered cell FDRE clocked by cpu_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Path Group:             cpu_clk
+  Path Type:              Setup (Max at Slow Process Corner)
+  Requirement:            5.000ns  (cpu_clk rise@5.000ns - cpu_clk rise@0.000ns)
+  Data Path Delay:        5.267ns  (logic 1.777ns (33.740%)  route 3.490ns (66.260%))
+  Logic Levels:           9  (CARRY4=2 LUT2=1 LUT3=1 LUT5=1 LUT6=3 RAMD64E=1)
+  Clock Path Skew:        -0.043ns (DCD - SCD + CPR)
+    Destination Clock Delay (DCD):    1.268ns = ( 6.268 - 5.000 ) 
+    Source Clock Delay      (SCD):    1.377ns
+    Clock Pessimism Removal (CPR):    0.066ns
+  Clock Uncertainty:      0.035ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE
+    Total System Jitter     (TSJ):    0.071ns
+    Total Input Jitter      (TIJ):    0.000ns
+    Discrete Jitter          (DJ):    0.000ns
+    Phase Error              (PE):    0.000ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock cpu_clk rise edge)    0.000     0.000 r  
+                         propagated clock network latency
+                                                      1.377     1.377    
+    SLICE_X16Y39         FDRE                         0.000     1.377 r  core/backend/lanes[3].memory_lane.lane/decoder_payload_reg[1][common][immediate][3]/C
+    SLICE_X16Y39         FDRE (Prop_fdre_C_Q)         0.313     1.690 r  core/backend/lanes[3].memory_lane.lane/decoder_payload_reg[1][common][immediate][3]/Q
+                         net (fo=1, routed)           0.391     2.081    core/backend/lanes[3].memory_lane.lane/decoder_payload_reg[1][common][immediate][3]
+    SLICE_X17Y39                                                      r  core/backend/lanes[3].memory_lane.lane/queue[0][address][3]_i_2/I1
+    SLICE_X17Y39         LUT2 (Prop_lut2_I1_O)        0.215     2.296 r  core/backend/lanes[3].memory_lane.lane/queue[0][address][3]_i_2/O
+                         net (fo=1, routed)           0.000     2.296    core/backend/lanes[3].memory_lane.lane/queue[0][address][3]_i_2_n_0
+    SLICE_X17Y39                                                      r  core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][3]_i_1/S[3]
+    SLICE_X17Y39         CARRY4 (Prop_carry4_S[3]_CO[3])
+                                                      0.299     2.595 r  core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][3]_i_1/CO[3]
+                         net (fo=1, routed)           0.000     2.595    core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][3]_i_1_n_0
+    SLICE_X17Y40                                                      r  core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][7]_i_1/CI
+    SLICE_X17Y40         CARRY4 (Prop_carry4_CI_O[1])
+                                                      0.240     2.835 r  core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][7]_i_1/O[1]
+                         net (fo=84, routed)          0.954     3.789    cached.dcache/tags_reg_r1_128_191_0_2/ADDRB0
+    SLICE_X14Y41                                                      r  cached.dcache/tags_reg_r1_128_191_0_2/RAMB/RADR0
+    SLICE_X14Y41         RAMD64E (Prop_ramd64e_RADR0_O)
+                                                      0.225     4.014 r  cached.dcache/tags_reg_r1_128_191_0_2/RAMB/O
+                         net (fo=1, routed)           0.638     4.652    cached.dcache/tags_reg_r1_128_191_0_2_n_1
+    SLICE_X19Y42                                                      r  cached.dcache/miss_line[26]_i_31/I1
+    SLICE_X19Y42         LUT6 (Prop_lut6_I1_O)        0.097     4.749 r  cached.dcache/miss_line[26]_i_31/O
+                         net (fo=1, routed)           0.450     5.199    cached.dcache/hit_direct2[1]
+    SLICE_X18Y43                                                      r  cached.dcache/miss_line[26]_i_11/I5
+    SLICE_X18Y43         LUT6 (Prop_lut6_I5_O)        0.097     5.296 f  cached.dcache/miss_line[26]_i_11/O
+                         net (fo=1, routed)           0.101     5.397    cached.dcache/hit_direct1
+    SLICE_X18Y43                                                      f  cached.dcache/miss_line[26]_i_6/I0
+    SLICE_X18Y43         LUT3 (Prop_lut3_I0_O)        0.097     5.494 f  cached.dcache/miss_line[26]_i_6/O
+                         net (fo=1, routed)           0.219     5.713    cached.dcache/miss_line[26]_i_6_n_0
+    SLICE_X20Y43                                                      f  cached.dcache/miss_line[26]_i_3/I3
+    SLICE_X20Y43         LUT6 (Prop_lut6_I3_O)        0.097     5.810 f  cached.dcache/miss_line[26]_i_3/O
+                         net (fo=6, routed)           0.325     6.135    core/backend/memory_bus.lsu/hit
+    SLICE_X20Y42                                                      f  core/backend/memory_bus.lsu/miss_line[26]_i_1/I4
+    SLICE_X20Y42         LUT5 (Prop_lut5_I4_O)        0.097     6.232 r  core/backend/memory_bus.lsu/miss_line[26]_i_1/O
+                         net (fo=46, routed)          0.412     6.644    cached.dcache/load_miss
+    SLICE_X24Y41         FDRE                                         r  cached.dcache/miss_line_reg[6]_rep__0/CE
+  -------------------------------------------------------------------    -------------------
+
+                         (clock cpu_clk rise edge)    5.000     5.000 r  
+                         propagated clock network latency
+                                                      1.268     6.268    
+                         clock pessimism              0.066     6.334    
+                         clock uncertainty           -0.035     6.299    
+    SLICE_X24Y41         FDRE (Setup_fdre_C_CE)      -0.150     6.149    cached.dcache/miss_line_reg[6]_rep__0
+  -------------------------------------------------------------------
+                         required time                          6.149    
+                         arrival time                          -6.644    
+  -------------------------------------------------------------------
+                         slack                                 -0.495    
+
+Slack (VIOLATED) :        -0.495ns  (required time - arrival time)
+  Source:                 core/backend/lanes[3].memory_lane.lane/decoder_payload_reg[1][common][immediate][3]/C
+                            (rising edge-triggered cell FDRE clocked by cpu_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Destination:            cached.dcache/miss_line_reg[6]_rep__1/CE
+                            (rising edge-triggered cell FDRE clocked by cpu_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Path Group:             cpu_clk
+  Path Type:              Setup (Max at Slow Process Corner)
+  Requirement:            5.000ns  (cpu_clk rise@5.000ns - cpu_clk rise@0.000ns)
+  Data Path Delay:        5.267ns  (logic 1.777ns (33.740%)  route 3.490ns (66.260%))
+  Logic Levels:           9  (CARRY4=2 LUT2=1 LUT3=1 LUT5=1 LUT6=3 RAMD64E=1)
+  Clock Path Skew:        -0.043ns (DCD - SCD + CPR)
+    Destination Clock Delay (DCD):    1.268ns = ( 6.268 - 5.000 ) 
+    Source Clock Delay      (SCD):    1.377ns
+    Clock Pessimism Removal (CPR):    0.066ns
+  Clock Uncertainty:      0.035ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE
+    Total System Jitter     (TSJ):    0.071ns
+    Total Input Jitter      (TIJ):    0.000ns
+    Discrete Jitter          (DJ):    0.000ns
+    Phase Error              (PE):    0.000ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock cpu_clk rise edge)    0.000     0.000 r  
+                         propagated clock network latency
+                                                      1.377     1.377    
+    SLICE_X16Y39         FDRE                         0.000     1.377 r  core/backend/lanes[3].memory_lane.lane/decoder_payload_reg[1][common][immediate][3]/C
+    SLICE_X16Y39         FDRE (Prop_fdre_C_Q)         0.313     1.690 r  core/backend/lanes[3].memory_lane.lane/decoder_payload_reg[1][common][immediate][3]/Q
+                         net (fo=1, routed)           0.391     2.081    core/backend/lanes[3].memory_lane.lane/decoder_payload_reg[1][common][immediate][3]
+    SLICE_X17Y39                                                      r  core/backend/lanes[3].memory_lane.lane/queue[0][address][3]_i_2/I1
+    SLICE_X17Y39         LUT2 (Prop_lut2_I1_O)        0.215     2.296 r  core/backend/lanes[3].memory_lane.lane/queue[0][address][3]_i_2/O
+                         net (fo=1, routed)           0.000     2.296    core/backend/lanes[3].memory_lane.lane/queue[0][address][3]_i_2_n_0
+    SLICE_X17Y39                                                      r  core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][3]_i_1/S[3]
+    SLICE_X17Y39         CARRY4 (Prop_carry4_S[3]_CO[3])
+                                                      0.299     2.595 r  core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][3]_i_1/CO[3]
+                         net (fo=1, routed)           0.000     2.595    core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][3]_i_1_n_0
+    SLICE_X17Y40                                                      r  core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][7]_i_1/CI
+    SLICE_X17Y40         CARRY4 (Prop_carry4_CI_O[1])
+                                                      0.240     2.835 r  core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][7]_i_1/O[1]
+                         net (fo=84, routed)          0.954     3.789    cached.dcache/tags_reg_r1_128_191_0_2/ADDRB0
+    SLICE_X14Y41                                                      r  cached.dcache/tags_reg_r1_128_191_0_2/RAMB/RADR0
+    SLICE_X14Y41         RAMD64E (Prop_ramd64e_RADR0_O)
+                                                      0.225     4.014 r  cached.dcache/tags_reg_r1_128_191_0_2/RAMB/O
+                         net (fo=1, routed)           0.638     4.652    cached.dcache/tags_reg_r1_128_191_0_2_n_1
+    SLICE_X19Y42                                                      r  cached.dcache/miss_line[26]_i_31/I1
+    SLICE_X19Y42         LUT6 (Prop_lut6_I1_O)        0.097     4.749 r  cached.dcache/miss_line[26]_i_31/O
+                         net (fo=1, routed)           0.450     5.199    cached.dcache/hit_direct2[1]
+    SLICE_X18Y43                                                      r  cached.dcache/miss_line[26]_i_11/I5
+    SLICE_X18Y43         LUT6 (Prop_lut6_I5_O)        0.097     5.296 f  cached.dcache/miss_line[26]_i_11/O
+                         net (fo=1, routed)           0.101     5.397    cached.dcache/hit_direct1
+    SLICE_X18Y43                                                      f  cached.dcache/miss_line[26]_i_6/I0
+    SLICE_X18Y43         LUT3 (Prop_lut3_I0_O)        0.097     5.494 f  cached.dcache/miss_line[26]_i_6/O
+                         net (fo=1, routed)           0.219     5.713    cached.dcache/miss_line[26]_i_6_n_0
+    SLICE_X20Y43                                                      f  cached.dcache/miss_line[26]_i_3/I3
+    SLICE_X20Y43         LUT6 (Prop_lut6_I3_O)        0.097     5.810 f  cached.dcache/miss_line[26]_i_3/O
+                         net (fo=6, routed)           0.325     6.135    core/backend/memory_bus.lsu/hit
+    SLICE_X20Y42                                                      f  core/backend/memory_bus.lsu/miss_line[26]_i_1/I4
+    SLICE_X20Y42         LUT5 (Prop_lut5_I4_O)        0.097     6.232 r  core/backend/memory_bus.lsu/miss_line[26]_i_1/O
+                         net (fo=46, routed)          0.412     6.644    cached.dcache/load_miss
+    SLICE_X24Y41         FDRE                                         r  cached.dcache/miss_line_reg[6]_rep__1/CE
+  -------------------------------------------------------------------    -------------------
+
+                         (clock cpu_clk rise edge)    5.000     5.000 r  
+                         propagated clock network latency
+                                                      1.268     6.268    
+                         clock pessimism              0.066     6.334    
+                         clock uncertainty           -0.035     6.299    
+    SLICE_X24Y41         FDRE (Setup_fdre_C_CE)      -0.150     6.149    cached.dcache/miss_line_reg[6]_rep__1
+  -------------------------------------------------------------------
+                         required time                          6.149    
+                         arrival time                          -6.644    
+  -------------------------------------------------------------------
+                         slack                                 -0.495    
+
+Slack (VIOLATED) :        -0.495ns  (required time - arrival time)
+  Source:                 core/backend/lanes[3].memory_lane.lane/decoder_payload_reg[1][common][immediate][3]/C
+                            (rising edge-triggered cell FDRE clocked by cpu_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Destination:            cached.dcache/miss_offset_reg[0]/CE
+                            (rising edge-triggered cell FDRE clocked by cpu_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Path Group:             cpu_clk
+  Path Type:              Setup (Max at Slow Process Corner)
+  Requirement:            5.000ns  (cpu_clk rise@5.000ns - cpu_clk rise@0.000ns)
+  Data Path Delay:        5.267ns  (logic 1.777ns (33.740%)  route 3.490ns (66.260%))
+  Logic Levels:           9  (CARRY4=2 LUT2=1 LUT3=1 LUT5=1 LUT6=3 RAMD64E=1)
+  Clock Path Skew:        -0.043ns (DCD - SCD + CPR)
+    Destination Clock Delay (DCD):    1.268ns = ( 6.268 - 5.000 ) 
+    Source Clock Delay      (SCD):    1.377ns
+    Clock Pessimism Removal (CPR):    0.066ns
+  Clock Uncertainty:      0.035ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE
+    Total System Jitter     (TSJ):    0.071ns
+    Total Input Jitter      (TIJ):    0.000ns
+    Discrete Jitter          (DJ):    0.000ns
+    Phase Error              (PE):    0.000ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock cpu_clk rise edge)    0.000     0.000 r  
+                         propagated clock network latency
+                                                      1.377     1.377    
+    SLICE_X16Y39         FDRE                         0.000     1.377 r  core/backend/lanes[3].memory_lane.lane/decoder_payload_reg[1][common][immediate][3]/C
+    SLICE_X16Y39         FDRE (Prop_fdre_C_Q)         0.313     1.690 r  core/backend/lanes[3].memory_lane.lane/decoder_payload_reg[1][common][immediate][3]/Q
+                         net (fo=1, routed)           0.391     2.081    core/backend/lanes[3].memory_lane.lane/decoder_payload_reg[1][common][immediate][3]
+    SLICE_X17Y39                                                      r  core/backend/lanes[3].memory_lane.lane/queue[0][address][3]_i_2/I1
+    SLICE_X17Y39         LUT2 (Prop_lut2_I1_O)        0.215     2.296 r  core/backend/lanes[3].memory_lane.lane/queue[0][address][3]_i_2/O
+                         net (fo=1, routed)           0.000     2.296    core/backend/lanes[3].memory_lane.lane/queue[0][address][3]_i_2_n_0
+    SLICE_X17Y39                                                      r  core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][3]_i_1/S[3]
+    SLICE_X17Y39         CARRY4 (Prop_carry4_S[3]_CO[3])
+                                                      0.299     2.595 r  core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][3]_i_1/CO[3]
+                         net (fo=1, routed)           0.000     2.595    core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][3]_i_1_n_0
+    SLICE_X17Y40                                                      r  core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][7]_i_1/CI
+    SLICE_X17Y40         CARRY4 (Prop_carry4_CI_O[1])
+                                                      0.240     2.835 r  core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][7]_i_1/O[1]
+                         net (fo=84, routed)          0.954     3.789    cached.dcache/tags_reg_r1_128_191_0_2/ADDRB0
+    SLICE_X14Y41                                                      r  cached.dcache/tags_reg_r1_128_191_0_2/RAMB/RADR0
+    SLICE_X14Y41         RAMD64E (Prop_ramd64e_RADR0_O)
+                                                      0.225     4.014 r  cached.dcache/tags_reg_r1_128_191_0_2/RAMB/O
+                         net (fo=1, routed)           0.638     4.652    cached.dcache/tags_reg_r1_128_191_0_2_n_1
+    SLICE_X19Y42                                                      r  cached.dcache/miss_line[26]_i_31/I1
+    SLICE_X19Y42         LUT6 (Prop_lut6_I1_O)        0.097     4.749 r  cached.dcache/miss_line[26]_i_31/O
+                         net (fo=1, routed)           0.450     5.199    cached.dcache/hit_direct2[1]
+    SLICE_X18Y43                                                      r  cached.dcache/miss_line[26]_i_11/I5
+    SLICE_X18Y43         LUT6 (Prop_lut6_I5_O)        0.097     5.296 f  cached.dcache/miss_line[26]_i_11/O
+                         net (fo=1, routed)           0.101     5.397    cached.dcache/hit_direct1
+    SLICE_X18Y43                                                      f  cached.dcache/miss_line[26]_i_6/I0
+    SLICE_X18Y43         LUT3 (Prop_lut3_I0_O)        0.097     5.494 f  cached.dcache/miss_line[26]_i_6/O
+                         net (fo=1, routed)           0.219     5.713    cached.dcache/miss_line[26]_i_6_n_0
+    SLICE_X20Y43                                                      f  cached.dcache/miss_line[26]_i_3/I3
+    SLICE_X20Y43         LUT6 (Prop_lut6_I3_O)        0.097     5.810 f  cached.dcache/miss_line[26]_i_3/O
+                         net (fo=6, routed)           0.325     6.135    core/backend/memory_bus.lsu/hit
+    SLICE_X20Y42                                                      f  core/backend/memory_bus.lsu/miss_line[26]_i_1/I4
+    SLICE_X20Y42         LUT5 (Prop_lut5_I4_O)        0.097     6.232 r  core/backend/memory_bus.lsu/miss_line[26]_i_1/O
+                         net (fo=46, routed)          0.412     6.644    cached.dcache/load_miss
+    SLICE_X24Y41         FDRE                                         r  cached.dcache/miss_offset_reg[0]/CE
+  -------------------------------------------------------------------    -------------------
+
+                         (clock cpu_clk rise edge)    5.000     5.000 r  
+                         propagated clock network latency
+                                                      1.268     6.268    
+                         clock pessimism              0.066     6.334    
+                         clock uncertainty           -0.035     6.299    
+    SLICE_X24Y41         FDRE (Setup_fdre_C_CE)      -0.150     6.149    cached.dcache/miss_offset_reg[0]
+  -------------------------------------------------------------------
+                         required time                          6.149    
+                         arrival time                          -6.644    
+  -------------------------------------------------------------------
+                         slack                                 -0.495    
+
+Slack (VIOLATED) :        -0.494ns  (required time - arrival time)
+  Source:                 core/backend/lanes[3].memory_lane.lane/decoder_payload_reg[1][common][immediate][3]/C
+                            (rising edge-triggered cell FDRE clocked by cpu_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Destination:            cached.dcache/miss_line_reg[0]/CE
+                            (rising edge-triggered cell FDRE clocked by cpu_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Path Group:             cpu_clk
+  Path Type:              Setup (Max at Slow Process Corner)
+  Requirement:            5.000ns  (cpu_clk rise@5.000ns - cpu_clk rise@0.000ns)
+  Data Path Delay:        5.267ns  (logic 1.777ns (33.739%)  route 3.490ns (66.261%))
+  Logic Levels:           9  (CARRY4=2 LUT2=1 LUT3=1 LUT5=1 LUT6=3 RAMD64E=1)
+  Clock Path Skew:        -0.042ns (DCD - SCD + CPR)
+    Destination Clock Delay (DCD):    1.269ns = ( 6.269 - 5.000 ) 
+    Source Clock Delay      (SCD):    1.377ns
+    Clock Pessimism Removal (CPR):    0.066ns
+  Clock Uncertainty:      0.035ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE
+    Total System Jitter     (TSJ):    0.071ns
+    Total Input Jitter      (TIJ):    0.000ns
+    Discrete Jitter          (DJ):    0.000ns
+    Phase Error              (PE):    0.000ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock cpu_clk rise edge)    0.000     0.000 r  
+                         propagated clock network latency
+                                                      1.377     1.377    
+    SLICE_X16Y39         FDRE                         0.000     1.377 r  core/backend/lanes[3].memory_lane.lane/decoder_payload_reg[1][common][immediate][3]/C
+    SLICE_X16Y39         FDRE (Prop_fdre_C_Q)         0.313     1.690 r  core/backend/lanes[3].memory_lane.lane/decoder_payload_reg[1][common][immediate][3]/Q
+                         net (fo=1, routed)           0.391     2.081    core/backend/lanes[3].memory_lane.lane/decoder_payload_reg[1][common][immediate][3]
+    SLICE_X17Y39                                                      r  core/backend/lanes[3].memory_lane.lane/queue[0][address][3]_i_2/I1
+    SLICE_X17Y39         LUT2 (Prop_lut2_I1_O)        0.215     2.296 r  core/backend/lanes[3].memory_lane.lane/queue[0][address][3]_i_2/O
+                         net (fo=1, routed)           0.000     2.296    core/backend/lanes[3].memory_lane.lane/queue[0][address][3]_i_2_n_0
+    SLICE_X17Y39                                                      r  core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][3]_i_1/S[3]
+    SLICE_X17Y39         CARRY4 (Prop_carry4_S[3]_CO[3])
+                                                      0.299     2.595 r  core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][3]_i_1/CO[3]
+                         net (fo=1, routed)           0.000     2.595    core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][3]_i_1_n_0
+    SLICE_X17Y40                                                      r  core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][7]_i_1/CI
+    SLICE_X17Y40         CARRY4 (Prop_carry4_CI_O[1])
+                                                      0.240     2.835 r  core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][7]_i_1/O[1]
+                         net (fo=84, routed)          0.954     3.789    cached.dcache/tags_reg_r1_128_191_0_2/ADDRB0
+    SLICE_X14Y41                                                      r  cached.dcache/tags_reg_r1_128_191_0_2/RAMB/RADR0
+    SLICE_X14Y41         RAMD64E (Prop_ramd64e_RADR0_O)
+                                                      0.225     4.014 r  cached.dcache/tags_reg_r1_128_191_0_2/RAMB/O
+                         net (fo=1, routed)           0.638     4.652    cached.dcache/tags_reg_r1_128_191_0_2_n_1
+    SLICE_X19Y42                                                      r  cached.dcache/miss_line[26]_i_31/I1
+    SLICE_X19Y42         LUT6 (Prop_lut6_I1_O)        0.097     4.749 r  cached.dcache/miss_line[26]_i_31/O
+                         net (fo=1, routed)           0.450     5.199    cached.dcache/hit_direct2[1]
+    SLICE_X18Y43                                                      r  cached.dcache/miss_line[26]_i_11/I5
+    SLICE_X18Y43         LUT6 (Prop_lut6_I5_O)        0.097     5.296 f  cached.dcache/miss_line[26]_i_11/O
+                         net (fo=1, routed)           0.101     5.397    cached.dcache/hit_direct1
+    SLICE_X18Y43                                                      f  cached.dcache/miss_line[26]_i_6/I0
+    SLICE_X18Y43         LUT3 (Prop_lut3_I0_O)        0.097     5.494 f  cached.dcache/miss_line[26]_i_6/O
+                         net (fo=1, routed)           0.219     5.713    cached.dcache/miss_line[26]_i_6_n_0
+    SLICE_X20Y43                                                      f  cached.dcache/miss_line[26]_i_3/I3
+    SLICE_X20Y43         LUT6 (Prop_lut6_I3_O)        0.097     5.810 f  cached.dcache/miss_line[26]_i_3/O
+                         net (fo=6, routed)           0.325     6.135    core/backend/memory_bus.lsu/hit
+    SLICE_X20Y42                                                      f  core/backend/memory_bus.lsu/miss_line[26]_i_1/I4
+    SLICE_X20Y42         LUT5 (Prop_lut5_I4_O)        0.097     6.232 r  core/backend/memory_bus.lsu/miss_line[26]_i_1/O
+                         net (fo=46, routed)          0.412     6.644    cached.dcache/load_miss
+    SLICE_X23Y42         FDRE                                         r  cached.dcache/miss_line_reg[0]/CE
+  -------------------------------------------------------------------    -------------------
+
+                         (clock cpu_clk rise edge)    5.000     5.000 r  
+                         propagated clock network latency
+                                                      1.269     6.269    
+                         clock pessimism              0.066     6.335    
+                         clock uncertainty           -0.035     6.300    
+    SLICE_X23Y42         FDRE (Setup_fdre_C_CE)      -0.150     6.150    cached.dcache/miss_line_reg[0]
+  -------------------------------------------------------------------
+                         required time                          6.150    
+                         arrival time                          -6.644    
+  -------------------------------------------------------------------
+                         slack                                 -0.494    
+
+Slack (VIOLATED) :        -0.494ns  (required time - arrival time)
+  Source:                 core/backend/lanes[3].memory_lane.lane/decoder_payload_reg[1][common][immediate][3]/C
+                            (rising edge-triggered cell FDRE clocked by cpu_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Destination:            cached.dcache/miss_line_reg[11]/CE
+                            (rising edge-triggered cell FDRE clocked by cpu_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Path Group:             cpu_clk
+  Path Type:              Setup (Max at Slow Process Corner)
+  Requirement:            5.000ns  (cpu_clk rise@5.000ns - cpu_clk rise@0.000ns)
+  Data Path Delay:        5.267ns  (logic 1.777ns (33.739%)  route 3.490ns (66.261%))
+  Logic Levels:           9  (CARRY4=2 LUT2=1 LUT3=1 LUT5=1 LUT6=3 RAMD64E=1)
+  Clock Path Skew:        -0.042ns (DCD - SCD + CPR)
+    Destination Clock Delay (DCD):    1.269ns = ( 6.269 - 5.000 ) 
+    Source Clock Delay      (SCD):    1.377ns
+    Clock Pessimism Removal (CPR):    0.066ns
+  Clock Uncertainty:      0.035ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE
+    Total System Jitter     (TSJ):    0.071ns
+    Total Input Jitter      (TIJ):    0.000ns
+    Discrete Jitter          (DJ):    0.000ns
+    Phase Error              (PE):    0.000ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock cpu_clk rise edge)    0.000     0.000 r  
+                         propagated clock network latency
+                                                      1.377     1.377    
+    SLICE_X16Y39         FDRE                         0.000     1.377 r  core/backend/lanes[3].memory_lane.lane/decoder_payload_reg[1][common][immediate][3]/C
+    SLICE_X16Y39         FDRE (Prop_fdre_C_Q)         0.313     1.690 r  core/backend/lanes[3].memory_lane.lane/decoder_payload_reg[1][common][immediate][3]/Q
+                         net (fo=1, routed)           0.391     2.081    core/backend/lanes[3].memory_lane.lane/decoder_payload_reg[1][common][immediate][3]
+    SLICE_X17Y39                                                      r  core/backend/lanes[3].memory_lane.lane/queue[0][address][3]_i_2/I1
+    SLICE_X17Y39         LUT2 (Prop_lut2_I1_O)        0.215     2.296 r  core/backend/lanes[3].memory_lane.lane/queue[0][address][3]_i_2/O
+                         net (fo=1, routed)           0.000     2.296    core/backend/lanes[3].memory_lane.lane/queue[0][address][3]_i_2_n_0
+    SLICE_X17Y39                                                      r  core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][3]_i_1/S[3]
+    SLICE_X17Y39         CARRY4 (Prop_carry4_S[3]_CO[3])
+                                                      0.299     2.595 r  core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][3]_i_1/CO[3]
+                         net (fo=1, routed)           0.000     2.595    core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][3]_i_1_n_0
+    SLICE_X17Y40                                                      r  core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][7]_i_1/CI
+    SLICE_X17Y40         CARRY4 (Prop_carry4_CI_O[1])
+                                                      0.240     2.835 r  core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][7]_i_1/O[1]
+                         net (fo=84, routed)          0.954     3.789    cached.dcache/tags_reg_r1_128_191_0_2/ADDRB0
+    SLICE_X14Y41                                                      r  cached.dcache/tags_reg_r1_128_191_0_2/RAMB/RADR0
+    SLICE_X14Y41         RAMD64E (Prop_ramd64e_RADR0_O)
+                                                      0.225     4.014 r  cached.dcache/tags_reg_r1_128_191_0_2/RAMB/O
+                         net (fo=1, routed)           0.638     4.652    cached.dcache/tags_reg_r1_128_191_0_2_n_1
+    SLICE_X19Y42                                                      r  cached.dcache/miss_line[26]_i_31/I1
+    SLICE_X19Y42         LUT6 (Prop_lut6_I1_O)        0.097     4.749 r  cached.dcache/miss_line[26]_i_31/O
+                         net (fo=1, routed)           0.450     5.199    cached.dcache/hit_direct2[1]
+    SLICE_X18Y43                                                      r  cached.dcache/miss_line[26]_i_11/I5
+    SLICE_X18Y43         LUT6 (Prop_lut6_I5_O)        0.097     5.296 f  cached.dcache/miss_line[26]_i_11/O
+                         net (fo=1, routed)           0.101     5.397    cached.dcache/hit_direct1
+    SLICE_X18Y43                                                      f  cached.dcache/miss_line[26]_i_6/I0
+    SLICE_X18Y43         LUT3 (Prop_lut3_I0_O)        0.097     5.494 f  cached.dcache/miss_line[26]_i_6/O
+                         net (fo=1, routed)           0.219     5.713    cached.dcache/miss_line[26]_i_6_n_0
+    SLICE_X20Y43                                                      f  cached.dcache/miss_line[26]_i_3/I3
+    SLICE_X20Y43         LUT6 (Prop_lut6_I3_O)        0.097     5.810 f  cached.dcache/miss_line[26]_i_3/O
+                         net (fo=6, routed)           0.325     6.135    core/backend/memory_bus.lsu/hit
+    SLICE_X20Y42                                                      f  core/backend/memory_bus.lsu/miss_line[26]_i_1/I4
+    SLICE_X20Y42         LUT5 (Prop_lut5_I4_O)        0.097     6.232 r  core/backend/memory_bus.lsu/miss_line[26]_i_1/O
+                         net (fo=46, routed)          0.412     6.644    cached.dcache/load_miss
+    SLICE_X23Y42         FDRE                                         r  cached.dcache/miss_line_reg[11]/CE
+  -------------------------------------------------------------------    -------------------
+
+                         (clock cpu_clk rise edge)    5.000     5.000 r  
+                         propagated clock network latency
+                                                      1.269     6.269    
+                         clock pessimism              0.066     6.335    
+                         clock uncertainty           -0.035     6.300    
+    SLICE_X23Y42         FDRE (Setup_fdre_C_CE)      -0.150     6.150    cached.dcache/miss_line_reg[11]
+  -------------------------------------------------------------------
+                         required time                          6.150    
+                         arrival time                          -6.644    
+  -------------------------------------------------------------------
+                         slack                                 -0.494    
+
+Slack (VIOLATED) :        -0.494ns  (required time - arrival time)
+  Source:                 core/backend/lanes[3].memory_lane.lane/decoder_payload_reg[1][common][immediate][3]/C
+                            (rising edge-triggered cell FDRE clocked by cpu_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Destination:            cached.dcache/miss_line_reg[12]/CE
+                            (rising edge-triggered cell FDRE clocked by cpu_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Path Group:             cpu_clk
+  Path Type:              Setup (Max at Slow Process Corner)
+  Requirement:            5.000ns  (cpu_clk rise@5.000ns - cpu_clk rise@0.000ns)
+  Data Path Delay:        5.267ns  (logic 1.777ns (33.739%)  route 3.490ns (66.261%))
+  Logic Levels:           9  (CARRY4=2 LUT2=1 LUT3=1 LUT5=1 LUT6=3 RAMD64E=1)
+  Clock Path Skew:        -0.042ns (DCD - SCD + CPR)
+    Destination Clock Delay (DCD):    1.269ns = ( 6.269 - 5.000 ) 
+    Source Clock Delay      (SCD):    1.377ns
+    Clock Pessimism Removal (CPR):    0.066ns
+  Clock Uncertainty:      0.035ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE
+    Total System Jitter     (TSJ):    0.071ns
+    Total Input Jitter      (TIJ):    0.000ns
+    Discrete Jitter          (DJ):    0.000ns
+    Phase Error              (PE):    0.000ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock cpu_clk rise edge)    0.000     0.000 r  
+                         propagated clock network latency
+                                                      1.377     1.377    
+    SLICE_X16Y39         FDRE                         0.000     1.377 r  core/backend/lanes[3].memory_lane.lane/decoder_payload_reg[1][common][immediate][3]/C
+    SLICE_X16Y39         FDRE (Prop_fdre_C_Q)         0.313     1.690 r  core/backend/lanes[3].memory_lane.lane/decoder_payload_reg[1][common][immediate][3]/Q
+                         net (fo=1, routed)           0.391     2.081    core/backend/lanes[3].memory_lane.lane/decoder_payload_reg[1][common][immediate][3]
+    SLICE_X17Y39                                                      r  core/backend/lanes[3].memory_lane.lane/queue[0][address][3]_i_2/I1
+    SLICE_X17Y39         LUT2 (Prop_lut2_I1_O)        0.215     2.296 r  core/backend/lanes[3].memory_lane.lane/queue[0][address][3]_i_2/O
+                         net (fo=1, routed)           0.000     2.296    core/backend/lanes[3].memory_lane.lane/queue[0][address][3]_i_2_n_0
+    SLICE_X17Y39                                                      r  core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][3]_i_1/S[3]
+    SLICE_X17Y39         CARRY4 (Prop_carry4_S[3]_CO[3])
+                                                      0.299     2.595 r  core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][3]_i_1/CO[3]
+                         net (fo=1, routed)           0.000     2.595    core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][3]_i_1_n_0
+    SLICE_X17Y40                                                      r  core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][7]_i_1/CI
+    SLICE_X17Y40         CARRY4 (Prop_carry4_CI_O[1])
+                                                      0.240     2.835 r  core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][7]_i_1/O[1]
+                         net (fo=84, routed)          0.954     3.789    cached.dcache/tags_reg_r1_128_191_0_2/ADDRB0
+    SLICE_X14Y41                                                      r  cached.dcache/tags_reg_r1_128_191_0_2/RAMB/RADR0
+    SLICE_X14Y41         RAMD64E (Prop_ramd64e_RADR0_O)
+                                                      0.225     4.014 r  cached.dcache/tags_reg_r1_128_191_0_2/RAMB/O
+                         net (fo=1, routed)           0.638     4.652    cached.dcache/tags_reg_r1_128_191_0_2_n_1
+    SLICE_X19Y42                                                      r  cached.dcache/miss_line[26]_i_31/I1
+    SLICE_X19Y42         LUT6 (Prop_lut6_I1_O)        0.097     4.749 r  cached.dcache/miss_line[26]_i_31/O
+                         net (fo=1, routed)           0.450     5.199    cached.dcache/hit_direct2[1]
+    SLICE_X18Y43                                                      r  cached.dcache/miss_line[26]_i_11/I5
+    SLICE_X18Y43         LUT6 (Prop_lut6_I5_O)        0.097     5.296 f  cached.dcache/miss_line[26]_i_11/O
+                         net (fo=1, routed)           0.101     5.397    cached.dcache/hit_direct1
+    SLICE_X18Y43                                                      f  cached.dcache/miss_line[26]_i_6/I0
+    SLICE_X18Y43         LUT3 (Prop_lut3_I0_O)        0.097     5.494 f  cached.dcache/miss_line[26]_i_6/O
+                         net (fo=1, routed)           0.219     5.713    cached.dcache/miss_line[26]_i_6_n_0
+    SLICE_X20Y43                                                      f  cached.dcache/miss_line[26]_i_3/I3
+    SLICE_X20Y43         LUT6 (Prop_lut6_I3_O)        0.097     5.810 f  cached.dcache/miss_line[26]_i_3/O
+                         net (fo=6, routed)           0.325     6.135    core/backend/memory_bus.lsu/hit
+    SLICE_X20Y42                                                      f  core/backend/memory_bus.lsu/miss_line[26]_i_1/I4
+    SLICE_X20Y42         LUT5 (Prop_lut5_I4_O)        0.097     6.232 r  core/backend/memory_bus.lsu/miss_line[26]_i_1/O
+                         net (fo=46, routed)          0.412     6.644    cached.dcache/load_miss
+    SLICE_X23Y42         FDRE                                         r  cached.dcache/miss_line_reg[12]/CE
+  -------------------------------------------------------------------    -------------------
+
+                         (clock cpu_clk rise edge)    5.000     5.000 r  
+                         propagated clock network latency
+                                                      1.269     6.269    
+                         clock pessimism              0.066     6.335    
+                         clock uncertainty           -0.035     6.300    
+    SLICE_X23Y42         FDRE (Setup_fdre_C_CE)      -0.150     6.150    cached.dcache/miss_line_reg[12]
+  -------------------------------------------------------------------
+                         required time                          6.150    
+                         arrival time                          -6.644    
+  -------------------------------------------------------------------
+                         slack                                 -0.494    
+
+Slack (VIOLATED) :        -0.494ns  (required time - arrival time)
+  Source:                 core/backend/lanes[3].memory_lane.lane/decoder_payload_reg[1][common][immediate][3]/C
+                            (rising edge-triggered cell FDRE clocked by cpu_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Destination:            cached.dcache/miss_line_reg[16]/CE
+                            (rising edge-triggered cell FDRE clocked by cpu_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Path Group:             cpu_clk
+  Path Type:              Setup (Max at Slow Process Corner)
+  Requirement:            5.000ns  (cpu_clk rise@5.000ns - cpu_clk rise@0.000ns)
+  Data Path Delay:        5.267ns  (logic 1.777ns (33.739%)  route 3.490ns (66.261%))
+  Logic Levels:           9  (CARRY4=2 LUT2=1 LUT3=1 LUT5=1 LUT6=3 RAMD64E=1)
+  Clock Path Skew:        -0.042ns (DCD - SCD + CPR)
+    Destination Clock Delay (DCD):    1.269ns = ( 6.269 - 5.000 ) 
+    Source Clock Delay      (SCD):    1.377ns
+    Clock Pessimism Removal (CPR):    0.066ns
+  Clock Uncertainty:      0.035ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE
+    Total System Jitter     (TSJ):    0.071ns
+    Total Input Jitter      (TIJ):    0.000ns
+    Discrete Jitter          (DJ):    0.000ns
+    Phase Error              (PE):    0.000ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock cpu_clk rise edge)    0.000     0.000 r  
+                         propagated clock network latency
+                                                      1.377     1.377    
+    SLICE_X16Y39         FDRE                         0.000     1.377 r  core/backend/lanes[3].memory_lane.lane/decoder_payload_reg[1][common][immediate][3]/C
+    SLICE_X16Y39         FDRE (Prop_fdre_C_Q)         0.313     1.690 r  core/backend/lanes[3].memory_lane.lane/decoder_payload_reg[1][common][immediate][3]/Q
+                         net (fo=1, routed)           0.391     2.081    core/backend/lanes[3].memory_lane.lane/decoder_payload_reg[1][common][immediate][3]
+    SLICE_X17Y39                                                      r  core/backend/lanes[3].memory_lane.lane/queue[0][address][3]_i_2/I1
+    SLICE_X17Y39         LUT2 (Prop_lut2_I1_O)        0.215     2.296 r  core/backend/lanes[3].memory_lane.lane/queue[0][address][3]_i_2/O
+                         net (fo=1, routed)           0.000     2.296    core/backend/lanes[3].memory_lane.lane/queue[0][address][3]_i_2_n_0
+    SLICE_X17Y39                                                      r  core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][3]_i_1/S[3]
+    SLICE_X17Y39         CARRY4 (Prop_carry4_S[3]_CO[3])
+                                                      0.299     2.595 r  core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][3]_i_1/CO[3]
+                         net (fo=1, routed)           0.000     2.595    core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][3]_i_1_n_0
+    SLICE_X17Y40                                                      r  core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][7]_i_1/CI
+    SLICE_X17Y40         CARRY4 (Prop_carry4_CI_O[1])
+                                                      0.240     2.835 r  core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][7]_i_1/O[1]
+                         net (fo=84, routed)          0.954     3.789    cached.dcache/tags_reg_r1_128_191_0_2/ADDRB0
+    SLICE_X14Y41                                                      r  cached.dcache/tags_reg_r1_128_191_0_2/RAMB/RADR0
+    SLICE_X14Y41         RAMD64E (Prop_ramd64e_RADR0_O)
+                                                      0.225     4.014 r  cached.dcache/tags_reg_r1_128_191_0_2/RAMB/O
+                         net (fo=1, routed)           0.638     4.652    cached.dcache/tags_reg_r1_128_191_0_2_n_1
+    SLICE_X19Y42                                                      r  cached.dcache/miss_line[26]_i_31/I1
+    SLICE_X19Y42         LUT6 (Prop_lut6_I1_O)        0.097     4.749 r  cached.dcache/miss_line[26]_i_31/O
+                         net (fo=1, routed)           0.450     5.199    cached.dcache/hit_direct2[1]
+    SLICE_X18Y43                                                      r  cached.dcache/miss_line[26]_i_11/I5
+    SLICE_X18Y43         LUT6 (Prop_lut6_I5_O)        0.097     5.296 f  cached.dcache/miss_line[26]_i_11/O
+                         net (fo=1, routed)           0.101     5.397    cached.dcache/hit_direct1
+    SLICE_X18Y43                                                      f  cached.dcache/miss_line[26]_i_6/I0
+    SLICE_X18Y43         LUT3 (Prop_lut3_I0_O)        0.097     5.494 f  cached.dcache/miss_line[26]_i_6/O
+                         net (fo=1, routed)           0.219     5.713    cached.dcache/miss_line[26]_i_6_n_0
+    SLICE_X20Y43                                                      f  cached.dcache/miss_line[26]_i_3/I3
+    SLICE_X20Y43         LUT6 (Prop_lut6_I3_O)        0.097     5.810 f  cached.dcache/miss_line[26]_i_3/O
+                         net (fo=6, routed)           0.325     6.135    core/backend/memory_bus.lsu/hit
+    SLICE_X20Y42                                                      f  core/backend/memory_bus.lsu/miss_line[26]_i_1/I4
+    SLICE_X20Y42         LUT5 (Prop_lut5_I4_O)        0.097     6.232 r  core/backend/memory_bus.lsu/miss_line[26]_i_1/O
+                         net (fo=46, routed)          0.412     6.644    cached.dcache/load_miss
+    SLICE_X23Y42         FDRE                                         r  cached.dcache/miss_line_reg[16]/CE
+  -------------------------------------------------------------------    -------------------
+
+                         (clock cpu_clk rise edge)    5.000     5.000 r  
+                         propagated clock network latency
+                                                      1.269     6.269    
+                         clock pessimism              0.066     6.335    
+                         clock uncertainty           -0.035     6.300    
+    SLICE_X23Y42         FDRE (Setup_fdre_C_CE)      -0.150     6.150    cached.dcache/miss_line_reg[16]
+  -------------------------------------------------------------------
+                         required time                          6.150    
+                         arrival time                          -6.644    
+  -------------------------------------------------------------------
+                         slack                                 -0.494    
+
+Slack (VIOLATED) :        -0.494ns  (required time - arrival time)
+  Source:                 core/backend/lanes[3].memory_lane.lane/decoder_payload_reg[1][common][immediate][3]/C
+                            (rising edge-triggered cell FDRE clocked by cpu_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Destination:            cached.dcache/miss_line_reg[19]/CE
+                            (rising edge-triggered cell FDRE clocked by cpu_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Path Group:             cpu_clk
+  Path Type:              Setup (Max at Slow Process Corner)
+  Requirement:            5.000ns  (cpu_clk rise@5.000ns - cpu_clk rise@0.000ns)
+  Data Path Delay:        5.267ns  (logic 1.777ns (33.739%)  route 3.490ns (66.261%))
+  Logic Levels:           9  (CARRY4=2 LUT2=1 LUT3=1 LUT5=1 LUT6=3 RAMD64E=1)
+  Clock Path Skew:        -0.042ns (DCD - SCD + CPR)
+    Destination Clock Delay (DCD):    1.269ns = ( 6.269 - 5.000 ) 
+    Source Clock Delay      (SCD):    1.377ns
+    Clock Pessimism Removal (CPR):    0.066ns
+  Clock Uncertainty:      0.035ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE
+    Total System Jitter     (TSJ):    0.071ns
+    Total Input Jitter      (TIJ):    0.000ns
+    Discrete Jitter          (DJ):    0.000ns
+    Phase Error              (PE):    0.000ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock cpu_clk rise edge)    0.000     0.000 r  
+                         propagated clock network latency
+                                                      1.377     1.377    
+    SLICE_X16Y39         FDRE                         0.000     1.377 r  core/backend/lanes[3].memory_lane.lane/decoder_payload_reg[1][common][immediate][3]/C
+    SLICE_X16Y39         FDRE (Prop_fdre_C_Q)         0.313     1.690 r  core/backend/lanes[3].memory_lane.lane/decoder_payload_reg[1][common][immediate][3]/Q
+                         net (fo=1, routed)           0.391     2.081    core/backend/lanes[3].memory_lane.lane/decoder_payload_reg[1][common][immediate][3]
+    SLICE_X17Y39                                                      r  core/backend/lanes[3].memory_lane.lane/queue[0][address][3]_i_2/I1
+    SLICE_X17Y39         LUT2 (Prop_lut2_I1_O)        0.215     2.296 r  core/backend/lanes[3].memory_lane.lane/queue[0][address][3]_i_2/O
+                         net (fo=1, routed)           0.000     2.296    core/backend/lanes[3].memory_lane.lane/queue[0][address][3]_i_2_n_0
+    SLICE_X17Y39                                                      r  core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][3]_i_1/S[3]
+    SLICE_X17Y39         CARRY4 (Prop_carry4_S[3]_CO[3])
+                                                      0.299     2.595 r  core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][3]_i_1/CO[3]
+                         net (fo=1, routed)           0.000     2.595    core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][3]_i_1_n_0
+    SLICE_X17Y40                                                      r  core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][7]_i_1/CI
+    SLICE_X17Y40         CARRY4 (Prop_carry4_CI_O[1])
+                                                      0.240     2.835 r  core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][7]_i_1/O[1]
+                         net (fo=84, routed)          0.954     3.789    cached.dcache/tags_reg_r1_128_191_0_2/ADDRB0
+    SLICE_X14Y41                                                      r  cached.dcache/tags_reg_r1_128_191_0_2/RAMB/RADR0
+    SLICE_X14Y41         RAMD64E (Prop_ramd64e_RADR0_O)
+                                                      0.225     4.014 r  cached.dcache/tags_reg_r1_128_191_0_2/RAMB/O
+                         net (fo=1, routed)           0.638     4.652    cached.dcache/tags_reg_r1_128_191_0_2_n_1
+    SLICE_X19Y42                                                      r  cached.dcache/miss_line[26]_i_31/I1
+    SLICE_X19Y42         LUT6 (Prop_lut6_I1_O)        0.097     4.749 r  cached.dcache/miss_line[26]_i_31/O
+                         net (fo=1, routed)           0.450     5.199    cached.dcache/hit_direct2[1]
+    SLICE_X18Y43                                                      r  cached.dcache/miss_line[26]_i_11/I5
+    SLICE_X18Y43         LUT6 (Prop_lut6_I5_O)        0.097     5.296 f  cached.dcache/miss_line[26]_i_11/O
+                         net (fo=1, routed)           0.101     5.397    cached.dcache/hit_direct1
+    SLICE_X18Y43                                                      f  cached.dcache/miss_line[26]_i_6/I0
+    SLICE_X18Y43         LUT3 (Prop_lut3_I0_O)        0.097     5.494 f  cached.dcache/miss_line[26]_i_6/O
+                         net (fo=1, routed)           0.219     5.713    cached.dcache/miss_line[26]_i_6_n_0
+    SLICE_X20Y43                                                      f  cached.dcache/miss_line[26]_i_3/I3
+    SLICE_X20Y43         LUT6 (Prop_lut6_I3_O)        0.097     5.810 f  cached.dcache/miss_line[26]_i_3/O
+                         net (fo=6, routed)           0.325     6.135    core/backend/memory_bus.lsu/hit
+    SLICE_X20Y42                                                      f  core/backend/memory_bus.lsu/miss_line[26]_i_1/I4
+    SLICE_X20Y42         LUT5 (Prop_lut5_I4_O)        0.097     6.232 r  core/backend/memory_bus.lsu/miss_line[26]_i_1/O
+                         net (fo=46, routed)          0.412     6.644    cached.dcache/load_miss
+    SLICE_X23Y42         FDRE                                         r  cached.dcache/miss_line_reg[19]/CE
+  -------------------------------------------------------------------    -------------------
+
+                         (clock cpu_clk rise edge)    5.000     5.000 r  
+                         propagated clock network latency
+                                                      1.269     6.269    
+                         clock pessimism              0.066     6.335    
+                         clock uncertainty           -0.035     6.300    
+    SLICE_X23Y42         FDRE (Setup_fdre_C_CE)      -0.150     6.150    cached.dcache/miss_line_reg[19]
+  -------------------------------------------------------------------
+                         required time                          6.150    
+                         arrival time                          -6.644    
+  -------------------------------------------------------------------
+                         slack                                 -0.494    
+
+Slack (VIOLATED) :        -0.494ns  (required time - arrival time)
+  Source:                 core/backend/lanes[3].memory_lane.lane/decoder_payload_reg[1][common][immediate][3]/C
+                            (rising edge-triggered cell FDRE clocked by cpu_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Destination:            cached.dcache/miss_line_reg[1]/CE
+                            (rising edge-triggered cell FDRE clocked by cpu_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Path Group:             cpu_clk
+  Path Type:              Setup (Max at Slow Process Corner)
+  Requirement:            5.000ns  (cpu_clk rise@5.000ns - cpu_clk rise@0.000ns)
+  Data Path Delay:        5.267ns  (logic 1.777ns (33.739%)  route 3.490ns (66.261%))
+  Logic Levels:           9  (CARRY4=2 LUT2=1 LUT3=1 LUT5=1 LUT6=3 RAMD64E=1)
+  Clock Path Skew:        -0.042ns (DCD - SCD + CPR)
+    Destination Clock Delay (DCD):    1.269ns = ( 6.269 - 5.000 ) 
+    Source Clock Delay      (SCD):    1.377ns
+    Clock Pessimism Removal (CPR):    0.066ns
+  Clock Uncertainty:      0.035ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE
+    Total System Jitter     (TSJ):    0.071ns
+    Total Input Jitter      (TIJ):    0.000ns
+    Discrete Jitter          (DJ):    0.000ns
+    Phase Error              (PE):    0.000ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock cpu_clk rise edge)    0.000     0.000 r  
+                         propagated clock network latency
+                                                      1.377     1.377    
+    SLICE_X16Y39         FDRE                         0.000     1.377 r  core/backend/lanes[3].memory_lane.lane/decoder_payload_reg[1][common][immediate][3]/C
+    SLICE_X16Y39         FDRE (Prop_fdre_C_Q)         0.313     1.690 r  core/backend/lanes[3].memory_lane.lane/decoder_payload_reg[1][common][immediate][3]/Q
+                         net (fo=1, routed)           0.391     2.081    core/backend/lanes[3].memory_lane.lane/decoder_payload_reg[1][common][immediate][3]
+    SLICE_X17Y39                                                      r  core/backend/lanes[3].memory_lane.lane/queue[0][address][3]_i_2/I1
+    SLICE_X17Y39         LUT2 (Prop_lut2_I1_O)        0.215     2.296 r  core/backend/lanes[3].memory_lane.lane/queue[0][address][3]_i_2/O
+                         net (fo=1, routed)           0.000     2.296    core/backend/lanes[3].memory_lane.lane/queue[0][address][3]_i_2_n_0
+    SLICE_X17Y39                                                      r  core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][3]_i_1/S[3]
+    SLICE_X17Y39         CARRY4 (Prop_carry4_S[3]_CO[3])
+                                                      0.299     2.595 r  core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][3]_i_1/CO[3]
+                         net (fo=1, routed)           0.000     2.595    core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][3]_i_1_n_0
+    SLICE_X17Y40                                                      r  core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][7]_i_1/CI
+    SLICE_X17Y40         CARRY4 (Prop_carry4_CI_O[1])
+                                                      0.240     2.835 r  core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][7]_i_1/O[1]
+                         net (fo=84, routed)          0.954     3.789    cached.dcache/tags_reg_r1_128_191_0_2/ADDRB0
+    SLICE_X14Y41                                                      r  cached.dcache/tags_reg_r1_128_191_0_2/RAMB/RADR0
+    SLICE_X14Y41         RAMD64E (Prop_ramd64e_RADR0_O)
+                                                      0.225     4.014 r  cached.dcache/tags_reg_r1_128_191_0_2/RAMB/O
+                         net (fo=1, routed)           0.638     4.652    cached.dcache/tags_reg_r1_128_191_0_2_n_1
+    SLICE_X19Y42                                                      r  cached.dcache/miss_line[26]_i_31/I1
+    SLICE_X19Y42         LUT6 (Prop_lut6_I1_O)        0.097     4.749 r  cached.dcache/miss_line[26]_i_31/O
+                         net (fo=1, routed)           0.450     5.199    cached.dcache/hit_direct2[1]
+    SLICE_X18Y43                                                      r  cached.dcache/miss_line[26]_i_11/I5
+    SLICE_X18Y43         LUT6 (Prop_lut6_I5_O)        0.097     5.296 f  cached.dcache/miss_line[26]_i_11/O
+                         net (fo=1, routed)           0.101     5.397    cached.dcache/hit_direct1
+    SLICE_X18Y43                                                      f  cached.dcache/miss_line[26]_i_6/I0
+    SLICE_X18Y43         LUT3 (Prop_lut3_I0_O)        0.097     5.494 f  cached.dcache/miss_line[26]_i_6/O
+                         net (fo=1, routed)           0.219     5.713    cached.dcache/miss_line[26]_i_6_n_0
+    SLICE_X20Y43                                                      f  cached.dcache/miss_line[26]_i_3/I3
+    SLICE_X20Y43         LUT6 (Prop_lut6_I3_O)        0.097     5.810 f  cached.dcache/miss_line[26]_i_3/O
+                         net (fo=6, routed)           0.325     6.135    core/backend/memory_bus.lsu/hit
+    SLICE_X20Y42                                                      f  core/backend/memory_bus.lsu/miss_line[26]_i_1/I4
+    SLICE_X20Y42         LUT5 (Prop_lut5_I4_O)        0.097     6.232 r  core/backend/memory_bus.lsu/miss_line[26]_i_1/O
+                         net (fo=46, routed)          0.412     6.644    cached.dcache/load_miss
+    SLICE_X23Y42         FDRE                                         r  cached.dcache/miss_line_reg[1]/CE
+  -------------------------------------------------------------------    -------------------
+
+                         (clock cpu_clk rise edge)    5.000     5.000 r  
+                         propagated clock network latency
+                                                      1.269     6.269    
+                         clock pessimism              0.066     6.335    
+                         clock uncertainty           -0.035     6.300    
+    SLICE_X23Y42         FDRE (Setup_fdre_C_CE)      -0.150     6.150    cached.dcache/miss_line_reg[1]
+  -------------------------------------------------------------------
+                         required time                          6.150    
+                         arrival time                          -6.644    
+  -------------------------------------------------------------------
+                         slack                                 -0.494    
+
+Slack (VIOLATED) :        -0.494ns  (required time - arrival time)
+  Source:                 core/backend/lanes[3].memory_lane.lane/decoder_payload_reg[1][common][immediate][3]/C
+                            (rising edge-triggered cell FDRE clocked by cpu_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Destination:            cached.dcache/miss_line_reg[7]_rep/CE
+                            (rising edge-triggered cell FDRE clocked by cpu_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Path Group:             cpu_clk
+  Path Type:              Setup (Max at Slow Process Corner)
+  Requirement:            5.000ns  (cpu_clk rise@5.000ns - cpu_clk rise@0.000ns)
+  Data Path Delay:        5.267ns  (logic 1.777ns (33.739%)  route 3.490ns (66.261%))
+  Logic Levels:           9  (CARRY4=2 LUT2=1 LUT3=1 LUT5=1 LUT6=3 RAMD64E=1)
+  Clock Path Skew:        -0.042ns (DCD - SCD + CPR)
+    Destination Clock Delay (DCD):    1.269ns = ( 6.269 - 5.000 ) 
+    Source Clock Delay      (SCD):    1.377ns
+    Clock Pessimism Removal (CPR):    0.066ns
+  Clock Uncertainty:      0.035ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE
+    Total System Jitter     (TSJ):    0.071ns
+    Total Input Jitter      (TIJ):    0.000ns
+    Discrete Jitter          (DJ):    0.000ns
+    Phase Error              (PE):    0.000ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock cpu_clk rise edge)    0.000     0.000 r  
+                         propagated clock network latency
+                                                      1.377     1.377    
+    SLICE_X16Y39         FDRE                         0.000     1.377 r  core/backend/lanes[3].memory_lane.lane/decoder_payload_reg[1][common][immediate][3]/C
+    SLICE_X16Y39         FDRE (Prop_fdre_C_Q)         0.313     1.690 r  core/backend/lanes[3].memory_lane.lane/decoder_payload_reg[1][common][immediate][3]/Q
+                         net (fo=1, routed)           0.391     2.081    core/backend/lanes[3].memory_lane.lane/decoder_payload_reg[1][common][immediate][3]
+    SLICE_X17Y39                                                      r  core/backend/lanes[3].memory_lane.lane/queue[0][address][3]_i_2/I1
+    SLICE_X17Y39         LUT2 (Prop_lut2_I1_O)        0.215     2.296 r  core/backend/lanes[3].memory_lane.lane/queue[0][address][3]_i_2/O
+                         net (fo=1, routed)           0.000     2.296    core/backend/lanes[3].memory_lane.lane/queue[0][address][3]_i_2_n_0
+    SLICE_X17Y39                                                      r  core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][3]_i_1/S[3]
+    SLICE_X17Y39         CARRY4 (Prop_carry4_S[3]_CO[3])
+                                                      0.299     2.595 r  core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][3]_i_1/CO[3]
+                         net (fo=1, routed)           0.000     2.595    core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][3]_i_1_n_0
+    SLICE_X17Y40                                                      r  core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][7]_i_1/CI
+    SLICE_X17Y40         CARRY4 (Prop_carry4_CI_O[1])
+                                                      0.240     2.835 r  core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][7]_i_1/O[1]
+                         net (fo=84, routed)          0.954     3.789    cached.dcache/tags_reg_r1_128_191_0_2/ADDRB0
+    SLICE_X14Y41                                                      r  cached.dcache/tags_reg_r1_128_191_0_2/RAMB/RADR0
+    SLICE_X14Y41         RAMD64E (Prop_ramd64e_RADR0_O)
+                                                      0.225     4.014 r  cached.dcache/tags_reg_r1_128_191_0_2/RAMB/O
+                         net (fo=1, routed)           0.638     4.652    cached.dcache/tags_reg_r1_128_191_0_2_n_1
+    SLICE_X19Y42                                                      r  cached.dcache/miss_line[26]_i_31/I1
+    SLICE_X19Y42         LUT6 (Prop_lut6_I1_O)        0.097     4.749 r  cached.dcache/miss_line[26]_i_31/O
+                         net (fo=1, routed)           0.450     5.199    cached.dcache/hit_direct2[1]
+    SLICE_X18Y43                                                      r  cached.dcache/miss_line[26]_i_11/I5
+    SLICE_X18Y43         LUT6 (Prop_lut6_I5_O)        0.097     5.296 f  cached.dcache/miss_line[26]_i_11/O
+                         net (fo=1, routed)           0.101     5.397    cached.dcache/hit_direct1
+    SLICE_X18Y43                                                      f  cached.dcache/miss_line[26]_i_6/I0
+    SLICE_X18Y43         LUT3 (Prop_lut3_I0_O)        0.097     5.494 f  cached.dcache/miss_line[26]_i_6/O
+                         net (fo=1, routed)           0.219     5.713    cached.dcache/miss_line[26]_i_6_n_0
+    SLICE_X20Y43                                                      f  cached.dcache/miss_line[26]_i_3/I3
+    SLICE_X20Y43         LUT6 (Prop_lut6_I3_O)        0.097     5.810 f  cached.dcache/miss_line[26]_i_3/O
+                         net (fo=6, routed)           0.325     6.135    core/backend/memory_bus.lsu/hit
+    SLICE_X20Y42                                                      f  core/backend/memory_bus.lsu/miss_line[26]_i_1/I4
+    SLICE_X20Y42         LUT5 (Prop_lut5_I4_O)        0.097     6.232 r  core/backend/memory_bus.lsu/miss_line[26]_i_1/O
+                         net (fo=46, routed)          0.412     6.644    cached.dcache/load_miss
+    SLICE_X23Y42         FDRE                                         r  cached.dcache/miss_line_reg[7]_rep/CE
+  -------------------------------------------------------------------    -------------------
+
+                         (clock cpu_clk rise edge)    5.000     5.000 r  
+                         propagated clock network latency
+                                                      1.269     6.269    
+                         clock pessimism              0.066     6.335    
+                         clock uncertainty           -0.035     6.300    
+    SLICE_X23Y42         FDRE (Setup_fdre_C_CE)      -0.150     6.150    cached.dcache/miss_line_reg[7]_rep
+  -------------------------------------------------------------------
+                         required time                          6.150    
+                         arrival time                          -6.644    
+  -------------------------------------------------------------------
+                         slack                                 -0.494    
+
+Slack (VIOLATED) :        -0.494ns  (required time - arrival time)
+  Source:                 core/backend/lanes[3].memory_lane.lane/decoder_payload_reg[1][common][immediate][3]/C
+                            (rising edge-triggered cell FDRE clocked by cpu_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Destination:            cached.dcache/miss_line_reg[7]_rep__0/CE
+                            (rising edge-triggered cell FDRE clocked by cpu_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Path Group:             cpu_clk
+  Path Type:              Setup (Max at Slow Process Corner)
+  Requirement:            5.000ns  (cpu_clk rise@5.000ns - cpu_clk rise@0.000ns)
+  Data Path Delay:        5.267ns  (logic 1.777ns (33.739%)  route 3.490ns (66.261%))
+  Logic Levels:           9  (CARRY4=2 LUT2=1 LUT3=1 LUT5=1 LUT6=3 RAMD64E=1)
+  Clock Path Skew:        -0.042ns (DCD - SCD + CPR)
+    Destination Clock Delay (DCD):    1.269ns = ( 6.269 - 5.000 ) 
+    Source Clock Delay      (SCD):    1.377ns
+    Clock Pessimism Removal (CPR):    0.066ns
+  Clock Uncertainty:      0.035ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE
+    Total System Jitter     (TSJ):    0.071ns
+    Total Input Jitter      (TIJ):    0.000ns
+    Discrete Jitter          (DJ):    0.000ns
+    Phase Error              (PE):    0.000ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock cpu_clk rise edge)    0.000     0.000 r  
+                         propagated clock network latency
+                                                      1.377     1.377    
+    SLICE_X16Y39         FDRE                         0.000     1.377 r  core/backend/lanes[3].memory_lane.lane/decoder_payload_reg[1][common][immediate][3]/C
+    SLICE_X16Y39         FDRE (Prop_fdre_C_Q)         0.313     1.690 r  core/backend/lanes[3].memory_lane.lane/decoder_payload_reg[1][common][immediate][3]/Q
+                         net (fo=1, routed)           0.391     2.081    core/backend/lanes[3].memory_lane.lane/decoder_payload_reg[1][common][immediate][3]
+    SLICE_X17Y39                                                      r  core/backend/lanes[3].memory_lane.lane/queue[0][address][3]_i_2/I1
+    SLICE_X17Y39         LUT2 (Prop_lut2_I1_O)        0.215     2.296 r  core/backend/lanes[3].memory_lane.lane/queue[0][address][3]_i_2/O
+                         net (fo=1, routed)           0.000     2.296    core/backend/lanes[3].memory_lane.lane/queue[0][address][3]_i_2_n_0
+    SLICE_X17Y39                                                      r  core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][3]_i_1/S[3]
+    SLICE_X17Y39         CARRY4 (Prop_carry4_S[3]_CO[3])
+                                                      0.299     2.595 r  core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][3]_i_1/CO[3]
+                         net (fo=1, routed)           0.000     2.595    core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][3]_i_1_n_0
+    SLICE_X17Y40                                                      r  core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][7]_i_1/CI
+    SLICE_X17Y40         CARRY4 (Prop_carry4_CI_O[1])
+                                                      0.240     2.835 r  core/backend/lanes[3].memory_lane.lane/queue_reg[0][address][7]_i_1/O[1]
+                         net (fo=84, routed)          0.954     3.789    cached.dcache/tags_reg_r1_128_191_0_2/ADDRB0
+    SLICE_X14Y41                                                      r  cached.dcache/tags_reg_r1_128_191_0_2/RAMB/RADR0
+    SLICE_X14Y41         RAMD64E (Prop_ramd64e_RADR0_O)
+                                                      0.225     4.014 r  cached.dcache/tags_reg_r1_128_191_0_2/RAMB/O
+                         net (fo=1, routed)           0.638     4.652    cached.dcache/tags_reg_r1_128_191_0_2_n_1
+    SLICE_X19Y42                                                      r  cached.dcache/miss_line[26]_i_31/I1
+    SLICE_X19Y42         LUT6 (Prop_lut6_I1_O)        0.097     4.749 r  cached.dcache/miss_line[26]_i_31/O
+                         net (fo=1, routed)           0.450     5.199    cached.dcache/hit_direct2[1]
+    SLICE_X18Y43                                                      r  cached.dcache/miss_line[26]_i_11/I5
+    SLICE_X18Y43         LUT6 (Prop_lut6_I5_O)        0.097     5.296 f  cached.dcache/miss_line[26]_i_11/O
+                         net (fo=1, routed)           0.101     5.397    cached.dcache/hit_direct1
+    SLICE_X18Y43                                                      f  cached.dcache/miss_line[26]_i_6/I0
+    SLICE_X18Y43         LUT3 (Prop_lut3_I0_O)        0.097     5.494 f  cached.dcache/miss_line[26]_i_6/O
+                         net (fo=1, routed)           0.219     5.713    cached.dcache/miss_line[26]_i_6_n_0
+    SLICE_X20Y43                                                      f  cached.dcache/miss_line[26]_i_3/I3
+    SLICE_X20Y43         LUT6 (Prop_lut6_I3_O)        0.097     5.810 f  cached.dcache/miss_line[26]_i_3/O
+                         net (fo=6, routed)           0.325     6.135    core/backend/memory_bus.lsu/hit
+    SLICE_X20Y42                                                      f  core/backend/memory_bus.lsu/miss_line[26]_i_1/I4
+    SLICE_X20Y42         LUT5 (Prop_lut5_I4_O)        0.097     6.232 r  core/backend/memory_bus.lsu/miss_line[26]_i_1/O
+                         net (fo=46, routed)          0.412     6.644    cached.dcache/load_miss
+    SLICE_X23Y42         FDRE                                         r  cached.dcache/miss_line_reg[7]_rep__0/CE
+  -------------------------------------------------------------------    -------------------
+
+                         (clock cpu_clk rise edge)    5.000     5.000 r  
+                         propagated clock network latency
+                                                      1.269     6.269    
+                         clock pessimism              0.066     6.335    
+                         clock uncertainty           -0.035     6.300    
+    SLICE_X23Y42         FDRE (Setup_fdre_C_CE)      -0.150     6.150    cached.dcache/miss_line_reg[7]_rep__0
+  -------------------------------------------------------------------
+                         required time                          6.150    
+                         arrival time                          -6.644    
+  -------------------------------------------------------------------
+                         slack                                 -0.494    
+
+Slack (VIOLATED) :        -0.487ns  (required time - arrival time)
+  Source:                 core/backend/lanes[1].integer_lane.lane/alu_control_reg[subtract]/C
+                            (rising edge-triggered cell FDRE clocked by cpu_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Destination:            core/backend/lanes[2].integer_lane.lane/source_1_reg[22]/D
+                            (rising edge-triggered cell FDRE clocked by cpu_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Path Group:             cpu_clk
+  Path Type:              Setup (Max at Slow Process Corner)
+  Requirement:            5.000ns  (cpu_clk rise@5.000ns - cpu_clk rise@0.000ns)
+  Data Path Delay:        5.184ns  (logic 2.053ns (39.603%)  route 3.131ns (60.397%))
+  Logic Levels:           11  (CARRY4=6 LUT2=1 LUT5=1 LUT6=3)
+  Clock Path Skew:        -0.229ns (DCD - SCD + CPR)
+    Destination Clock Delay (DCD):    1.137ns = ( 6.137 - 5.000 ) 
+    Source Clock Delay      (SCD):    1.372ns
+    Clock Pessimism Removal (CPR):    0.006ns
+  Clock Uncertainty:      0.035ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE
+    Total System Jitter     (TSJ):    0.071ns
+    Total Input Jitter      (TIJ):    0.000ns
+    Discrete Jitter          (DJ):    0.000ns
+    Phase Error              (PE):    0.000ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock cpu_clk rise edge)    0.000     0.000 r  
+                         propagated clock network latency
+                                                      1.372     1.372    
+    SLICE_X38Y48         FDRE                         0.000     1.372 r  core/backend/lanes[1].integer_lane.lane/alu_control_reg[subtract]/C
+    SLICE_X38Y48         FDRE (Prop_fdre_C_Q)         0.361     1.733 r  core/backend/lanes[1].integer_lane.lane/alu_control_reg[subtract]/Q
+                         net (fo=33, routed)          0.519     2.252    core/backend/lanes[1].integer_lane.lane/alu_control_reg[subtract_n_0_]
+    SLICE_X38Y53                                                      r  core/backend/lanes[1].integer_lane.lane/data_payload[2][3]_i_9/I0
+    SLICE_X38Y53         LUT2 (Prop_lut2_I0_O)        0.202     2.454 r  core/backend/lanes[1].integer_lane.lane/data_payload[2][3]_i_9/O
+                         net (fo=1, routed)           0.439     2.893    core/backend/lanes[1].integer_lane.lane/gen_alu.alu/sum1[0]
+    SLICE_X37Y52                                                      r  core/backend/lanes[1].integer_lane.lane/data_payload_reg[2][3]_i_5/CYINIT
+    SLICE_X37Y52         CARRY4 (Prop_carry4_CYINIT_CO[3])
+                                                      0.432     3.325 r  core/backend/lanes[1].integer_lane.lane/data_payload_reg[2][3]_i_5/CO[3]
+                         net (fo=1, routed)           0.000     3.325    core/backend/lanes[1].integer_lane.lane/data_payload_reg[2][3]_i_5_n_0
+    SLICE_X37Y53                                                      r  core/backend/lanes[1].integer_lane.lane/data_payload_reg[2][7]_i_5/CI
+    SLICE_X37Y53         CARRY4 (Prop_carry4_CI_CO[3])
+                                                      0.089     3.414 r  core/backend/lanes[1].integer_lane.lane/data_payload_reg[2][7]_i_5/CO[3]
+                         net (fo=1, routed)           0.000     3.414    core/backend/lanes[1].integer_lane.lane/data_payload_reg[2][7]_i_5_n_0
+    SLICE_X37Y54                                                      r  core/backend/lanes[1].integer_lane.lane/data_payload_reg[2][11]_i_5/CI
+    SLICE_X37Y54         CARRY4 (Prop_carry4_CI_CO[3])
+                                                      0.089     3.503 r  core/backend/lanes[1].integer_lane.lane/data_payload_reg[2][11]_i_5/CO[3]
+                         net (fo=1, routed)           0.000     3.503    core/backend/lanes[1].integer_lane.lane/data_payload_reg[2][11]_i_5_n_0
+    SLICE_X37Y55                                                      r  core/backend/lanes[1].integer_lane.lane/data_payload_reg[2][15]_i_5/CI
+    SLICE_X37Y55         CARRY4 (Prop_carry4_CI_CO[3])
+                                                      0.089     3.592 r  core/backend/lanes[1].integer_lane.lane/data_payload_reg[2][15]_i_5/CO[3]
+                         net (fo=1, routed)           0.000     3.592    core/backend/lanes[1].integer_lane.lane/data_payload_reg[2][15]_i_5_n_0
+    SLICE_X37Y56                                                      r  core/backend/lanes[1].integer_lane.lane/data_payload_reg[2][16]_i_6/CI
+    SLICE_X37Y56         CARRY4 (Prop_carry4_CI_CO[3])
+                                                      0.089     3.681 r  core/backend/lanes[1].integer_lane.lane/data_payload_reg[2][16]_i_6/CO[3]
+                         net (fo=1, routed)           0.000     3.681    core/backend/lanes[1].integer_lane.lane/data_payload_reg[2][16]_i_6_n_0
+    SLICE_X37Y57                                                      r  core/backend/lanes[1].integer_lane.lane/data_payload_reg[2][23]_i_5/CI
+    SLICE_X37Y57         CARRY4 (Prop_carry4_CI_O[2])
+                                                      0.181     3.862 r  core/backend/lanes[1].integer_lane.lane/data_payload_reg[2][23]_i_5/O[2]
+                         net (fo=1, routed)           0.420     4.282    core/backend/lanes[1].integer_lane.lane/gen_alu.alu/sum[22]
+    SLICE_X40Y59                                                      r  core/backend/lanes[1].integer_lane.lane/data_payload[2][22]_i_2/I0
+    SLICE_X40Y59         LUT6 (Prop_lut6_I0_O)        0.230     4.512 r  core/backend/lanes[1].integer_lane.lane/data_payload[2][22]_i_2/O
+                         net (fo=2, routed)           0.419     4.932    core/backend/lanes[1].integer_lane.lane/gen_alu.alu/p_3_in[22]
+    SLICE_X40Y61                                                      r  core/backend/lanes[1].integer_lane.lane/source_1[22]_i_3/I0
+    SLICE_X40Y61         LUT6 (Prop_lut6_I0_O)        0.097     5.029 r  core/backend/lanes[1].integer_lane.lane/source_1[22]_i_3/O
+                         net (fo=6, routed)           0.457     5.486    core/frontend/bypass_data[1]_316[22]
+    SLICE_X50Y61                                                      r  core/frontend/source_1[22]_i_2__0/I0
+    SLICE_X50Y61         LUT6 (Prop_lut6_I0_O)        0.097     5.583 r  core/frontend/source_1[22]_i_2__0/O
+                         net (fo=1, routed)           0.496     6.080    core/frontend/source_1[22]_i_2__0_n_0
+    SLICE_X49Y54                                                      r  core/frontend/source_1[22]_i_1__1/I2
+    SLICE_X49Y54         LUT5 (Prop_lut5_I2_O)        0.097     6.177 r  core/frontend/source_1[22]_i_1__1/O
+                         net (fo=1, routed)           0.379     6.556    core/backend/lanes[2].integer_lane.lane/source_1_reg[31]_0[22]
+    SLICE_X55Y50         FDRE                                         r  core/backend/lanes[2].integer_lane.lane/source_1_reg[22]/D
+  -------------------------------------------------------------------    -------------------
+
+                         (clock cpu_clk rise edge)    5.000     5.000 r  
+                         propagated clock network latency
+                                                      1.137     6.137    
+                         clock pessimism              0.006     6.143    
+                         clock uncertainty           -0.035     6.108    
+    SLICE_X55Y50         FDRE (Setup_fdre_C_D)       -0.039     6.069    core/backend/lanes[2].integer_lane.lane/source_1_reg[22]
+  -------------------------------------------------------------------
+                         required time                          6.069    
+                         arrival time                          -6.556    
+  -------------------------------------------------------------------
+                         slack                                 -0.487    
+
+
+
+
+

@@ -1,5 +1,5 @@
 // DCache: direct-mapped, write-through data cache with a store FIFO
-// (ENABLE_CACHES = 1). Plan: Docs/CACHES.md.
+// (ENABLE_CACHES = 1).
 //
 // Core side: the LSU bus (valid/ready, in-order responses, every request
 // answered, stores included).

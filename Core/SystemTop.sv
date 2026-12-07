@@ -30,7 +30,7 @@ module SystemTop
     // it idle: mem_req_valid = 0, inputs ignored). One transaction at a time,
     // single 32-bit words, in-order responses, writes answered too. Nothing is
     // instantiated behind it: the integrator attaches memory (off-chip, or
-    // BRAM such as Core/Peripherals/ExternalMemory.sv). Addresses are not
+    // inferred BRAM). Addresses are not
     // range checked here; the AGU's MAX_MEMORY_ADDRESS fault is the only check.
     output logic mem_req_valid,
     input logic mem_req_ready,
@@ -41,7 +41,7 @@ module SystemTop
     input logic mem_resp_valid,
     input logic [31:0] mem_resp_data
 );
-    // Two memory modes (Parameters::ENABLE_CACHES, Docs/CACHES.md):
+    // Two memory modes (Parameters::ENABLE_CACHES):
     //   0  bare BRAM: RAM (size MAX_MEMORY_ADDRESS, loaded from HEX_FILE) +
     //      Crossbar, as before caches. The mem_* bus is idle.
     //   1  cached: ICache/DCache/CachedCrossbar; all memory is behind the mem_*

@@ -1,5 +1,4 @@
 // ICache: direct-mapped, read-only instruction cache (ENABLE_CACHES = 1).
-// Plan: Docs/CACHES.md.
 //
 // Core side matches RAM.sv's fetch port: FETCH_WORDS words starting at the
 // requested halfword, the cycle after the request. The data array is
