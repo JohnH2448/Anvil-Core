@@ -82,16 +82,19 @@ Core/                                    # Main RTL Folder
 ## Performance
 Anvil-Core currently closes ~195MHz on Artix-7 -3 in dual-issue configurations. The following table details logical performance across a several useful configurations. Benchmarks use the compiler string GCC `-O3 -funroll-all-loops -finline-functions -finline-limit=1000 -fno-common -falign-functions=4 -falign-jumps=4 -falign-loops=4` and 10 iterations to facilitate speculation training.
 
-| Configuration | CoreMark/MHz | IPC | MHz | CoreMark | LUTs | BRAMs |
-|---|---:|---:|---:|---:|---:|---:|
-| Dual-Issue Cached | 4.275 | 1.105 | 192 | 821 | 18,583 | 13 |
-| Scalar 4K/8K Cached | 2.600 | 0.673 | 200 | 521 | 9,487 | 7 |
-| Scalar Cacheless 8K PHT | 2.942 | 0.762 | 200 | 589 | 11,227 | 17.5 |
-| Dual-Issue Cacheless 1 Int Lane | 3.664 | 0.949 | 196 | 719 | 14,495 | 19 |
-| Dual-Issue Cacheless 4K PHT | 4.005 | 1.038 | 200 | 801 | 16,109 | 19 |
-| Dual-Issue Disabled RAS | 4.225 | 1.093 | 200 | 846 | 17,666 | 13 |
-| Dual-Issue 32K PHT | 4.377 | 1.132 | 196 | 858 | 18,579 | 15 |
-| Dual-Issue Cacheless 128K PHT | 4.523 | 1.171 | 199 | 900 | 16,336 | 36 |
+| Configuration | Width | Cache (I/D) | PHT Size | CoreMark/MHz | IPC | MHz | CoreMark | LUTs | BRAMs |
+|---|---:|---|---:|---:|---:|---:|---:|---:|---:|
+| Area Optimized | 1 | 4K/8K | 32K | 2.600 | 0.673 | 200.20 | 520.5 | 9,487 | 7 |
+| Single Issue | 1 | 16K/16K | 16K | 3.233 | 0.837 | 184.60 | 596.8 | 16,693 | 12 |
+| GShare Disabled | 2 | 16K/16K | Off | 3.134 | 0.811 | 193.35 | 606.0 | 18,446 | 9 |
+| Baseline | 2 | 16K/16K | 16K | 4.275 | 1.105 | 192.12 | 821.3 | 18,583 | 13 |
+| Max PHT | 2 | 16K/16K | 256K | 4.505 | 1.164 | 184.81 | 832.6 | 18,389 | 49 |
+| Pipelined Divider | 2 | 16K/16K | 16K | 4.275 | 1.105 | 195.96 | 837.7 | 17,577 | 13 |
+| Baseline | 2 | None | 16K | 4.313 | 1.117 | 194.97 | 840.9 | 16,294 | 20 |
+| Disabled RAS | 2 | 16K/16K | 16K | 4.225 | 1.093 | 200.16 | 845.7 | 17,666 | 13 |
+| Small D-Cache | 2 | 16K/4K | 16K | 4.278 | 1.106 | 197.86 | 846.4 | 17,590 | 11 |
+| Baseline | 2 | 16K/16K | 32K | 4.377 | 1.132 | 196.12 | 858.4 | 18,579 | 15 |
+| Baseline | 2 | None | 128K | 4.523 | 1.171 | 198.89 | 899.6 | 16,336 | 36 |
 
 All listed configurations pass RISCOF and Vivado implementation flow.
 
