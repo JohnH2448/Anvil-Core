@@ -1,19 +1,19 @@
 # Anvil-Core: A Highly Configurable RISC-V Softcore Processor
 ## Overview
-Anvil-Pro is a RISC-V RV32I[M][A][F]C + Zicsr + Zifencei + Zicntr softcore optimized for FPGA platforms. The core supports M-mode execution, a customizable ISA, a newlib-nano software stack, and verification under the RISCOF framework.
+Anvil-Core is a RISC-V RV32I[M]C + Zicsr + Zifencei + Zicntr softcore optimized for FPGA platforms. The core supports M-mode execution, a customizable ISA, a newlib-nano software stack, and verification under the RISCOF framework.
 
-The design is optimized for high frequency implementations, competitive performance, and integration into complex FPGA systems. The core is provided as synthesizable SystemVerilog and is suitable for FPGA compute, architectural reaserch, and custom SoC system integration.
+The design is optimized for high frequency implementations, competitive performance, and integration into complex FPGA systems. The core is provided as synthesizable SystemVerilog and is suitable for FPGA compute, architectural research, and custom SoC system integration.
 
 ## Feature List
 - Scalar or Superscalar Architecture
 - RISCOF Verified vs Spike
 - In-Order Global Lockstep Backend
-- M-Mode RV32IMAFC + Zicsr + Zifencei + Zicntr 
+- M-Mode RV32IMC + Zicsr + Zifencei + Zicntr
 - Optional GShare Branch Predictor
 - BTB + RAS with Early Correction
 - Vendor Agnostic FPGA RTL
-- Newlib-nano Software Compatability
-- Single Arbitrated External Memory Bus
+- Newlib-nano Software Compatibility
+- I$/D$ With Single External Memory Bus
 - 9-18 Stage Configurable Pipeline
 - Configurable Execution Resources and Lanes
 - Producer CAM Live Operand Tracking
@@ -69,18 +69,21 @@ Core/                                    # Main RTL Folder
 │  ├─ DerivedParameters.sv               # Constants Derived From Parameters
 │  ├─ Enumerations.sv                    # Enumeration Definitions
 │  ├─ Parameters.sv                      # Configurable Parameters
-│  └─  packages.f                         # Package Compile Order
+│  └─ packages.f                         # Package Compile Order
 ├─ Peripherals/                          # System Peripheral Folder
+│  ├─ CachedCrossbar.sv                  # Arbitrates I$/D$ Onto The External Bus, Routes Devices
 │  ├─ CLINT.sv                           # Timer And Software Interrupts (ACLINT)
 │  ├─ Crossbar.sv                        # Routes Data And Fetch To RAM And Devices
+│  ├─ DCache.sv                          # Write-Through Data Cache With Store FIFO
+│  ├─ ICache.sv                          # Read-Only Instruction Cache
 │  ├─ RAM.sv                             # Banked Dual-Port Instruction/Data RAM
 │  └─ UART.sv                            # 8N1 UART With Programmable Baud
-├─ SystemTop.sv                          # Core Plus RAM, CLINT And UART
+├─ SystemTop.sv                          # System Top: Core, RAM Or Caches, CLINT And UART
 └─ Top.sv                                # Core Top Level (Frontend + Backend)
 ```
 
 ## Performance
-Anvil-Core currently closes ~195MHz on Artix-7 -3 in dual-issue configurations. The following table details logical performance across a several useful configurations. Benchmarks use the compiler string GCC `-O3 -funroll-all-loops -finline-functions -finline-limit=1000 -fno-common -falign-functions=4 -falign-jumps=4 -falign-loops=4` and 10 iterations to facilitate speculation training.
+Anvil-Core reaches ~190-200 MHz on Artix-7 -3 in dual-issue configurations. The following table details performance across several useful configurations. Benchmarks use the compiler string GCC `-O3 -funroll-all-loops -finline-functions -finline-limit=1000 -fno-common -falign-functions=4 -falign-jumps=4 -falign-loops=4` and 10 iterations to facilitate speculation training.
 
 | Configuration | Width | Cache (I/D) | PHT Size | CoreMark/MHz | IPC | MHz | CoreMark | LUTs | BRAMs |
 |---|---:|---|---:|---:|---:|---:|---:|---:|---:|
@@ -96,7 +99,7 @@ Anvil-Core currently closes ~195MHz on Artix-7 -3 in dual-issue configurations. 
 | Baseline | 2 | 16K/16K | 32K | 4.377 | 1.132 | 196.12 | 858.4 | 18,579 | 15 |
 | Baseline | 2 | None | 128K | 4.523 | 1.171 | 198.89 | 899.6 | 16,336 | 36 |
 
-All listed configurations pass RISCOF and Vivado implementation flow.
+All listed configurations pass RISCOF and complete the Vivado implementation flow. MHz is a post-route estimate from a single run targeting 5 ns on xc7a100t-3. Configurations without caches include the on-chip RAM in their critical path.
 
 ## Reference
 See ``ARCHITECTURE.md`` for technical reference, design philosophy, and performance microarchitecture rationale. For a detailed log of architecture progression and changes, see ``Docs/ARCHITECTURE_HISTORY.md``.
