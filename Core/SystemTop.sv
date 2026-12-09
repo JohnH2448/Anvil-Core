@@ -8,8 +8,8 @@
 //
 // Interrupts: the CLINT's timer and software levels drive mip.MTIP/mip.MSIP
 // directly (spec level semantics: software clears them at the CLINT by
-// writing mtimecmp or msip). No device drives the external interrupt yet
-// (tied off below).
+// writing mtimecmp or msip). The UART's receive pulse drives the external
+// interrupt (mip.MEIP, sticky, cleared when the trap is taken).
 //
 // Reset: the external reset is stretched by a small FSM into a registered
 // internal reset, held while reset is high and for RESET_CYCLES clocks after
@@ -66,7 +66,7 @@ module SystemTop
     logic response_valid, response_ready;
     logic [31:0] response_data;
 
-    logic interrupt, timer_pending, software_pending;
+    logic interrupt, timer_pending, software_pending, uart_rx_irq;
     InterruptType_ interrupt_type;
     logic [63:0] mtime;
 
@@ -180,11 +180,11 @@ module SystemTop
         .clk, .reset(system_reset),
         .enable(uart_enable), .write(device_write), .address(device_address),
         .wdata(device_wdata), .mask(device_mask), .rdata(uart_rdata),
-        .tx(uart_tx), .rx(uart_rx)
+        .tx(uart_tx), .rx(uart_rx),
+        .rx_irq(uart_rx_irq)
     );
 
-    // External interrupt: no source yet. A future device (e.g. a UART IRQ)
-    // drives interrupt here, as one INT_EXTERNAL pulse per request.
-    assign interrupt = 1'b0;
+    // External interrupt: one INT_EXTERNAL pulse per received UART byte.
+    assign interrupt = uart_rx_irq;
     assign interrupt_type = INT_EXTERNAL;
 endmodule

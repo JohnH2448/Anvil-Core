@@ -4178,3 +4178,14 @@ Validation: none. Not linted, simulated or synthesized.
 - Core/Package/Parameters.sv: GSHARE_GHR_DEPTH 14 -> 16 (64K PHT), BTB_ENTRIES 64 -> 128, DIVIDER_AUTO_PIPE 3 -> 2, ICACHE_BYTES 8192 -> 16384, DCACHE_BYTES 4096 (was 8192). Cmod/Parameters.sv unchanged. No RTL change.
 - Evidence (sweep series, each a single change from the cached 16K/16K GHR 14 BTB 64 baseline at 4.275 CoreMark/MHz, ~192.1 MHz est.): GHR 16 x BTB 128 4.454 CoreMark/MHz, ~192.5 MHz est.; D$ 4 KiB same CoreMark/MHz, ~197.9 MHz est., ~1k fewer LUTs; divider pipe 2 same CoreMark/MHz, ~196.0 MHz est., ~1k fewer LUTs; I$ 8 KiB loses 3.7% CoreMark/MHz vs 16 KiB, 32 KiB gains 0.6% at lower Fmax. RAS kept at 4 (RAS off measured 200.2 MHz est. but 1.2% lower CoreMark/MHz; within single-seed noise).
 - The combined configuration was not simulated or synthesized; its CoreMark/MHz and Fmax are expected, unmeasured. Sweep Fmax values are estimates (1000 / (5 - WNS)) from one run each.
+
+
+## 2026-12-08 - UART receive drives the external interrupt (mip.MEIP)
+
+- Reason: user request. Interrupt-driven UART input for the ZedBoard Doom port (key state updated by an ISR), without a UART receive buffer: the single RX_DATA byte is read within the ISR, so a burst between game tics no longer overwrites unread bytes.
+- UART.sv: new output rx_irq, a registered one-cycle pulse when a received byte lands in RX_DATA (rx_done; the same edge RX_READY sets). Held low during reset_active. RX_DATA and RX_READY behavior unchanged.
+- SystemTop.sv: interrupt = uart_rx_irq (was tied to 0); interrupt_type stays INT_EXTERNAL. Each received byte is one INT_EXTERNAL pulse, which sets the sticky mip.MEIP in SerialLane; trap entry clears it. Software enables it with mie.MEIE and mstatus.MIE; programs that leave MEIE off see no change.
+- Invariant: one pulse per byte. Bytes arriving while MEIP is still pending merge into one interrupt; the handler must drain RX_READY (only one byte is held, so a second byte before the handler runs overwrites the first, as before).
+- CmodLLM/SystemTop.sv (local, not shipped) instantiates UART without rx_irq; the new output is left unconnected there.
+- Software (local Doom port, not shipped): zed_syscalls.c trap_handler calls uart_rx_isr() on MCAUSE_EXTERNAL_IRQ (weak default drains RX_DATA); doomgeneric_anvil.c defines it.
+- Validation: none (no simulation or synthesis run).
