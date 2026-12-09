@@ -1,4 +1,7 @@
 # Anvil-Core Architecture
+
+**UNDER CONSTRUCTION**
+
 ## Introduction
 Anvil-Core is a high-performance, heavily parameterizable processor provided as synthesizable SystemVerilog. Its primary aim is to serve as an FPGA softcore, with explicit optimizations and architecture that exist to address FPGA-native design constraints. However, the RTL remains generic such that it can be synthesized for arbitrary FPGA families or ASIC implementation. Anvil-Core also provides usefulness as a platform for architectural experimentation. Given its significant elaboration-time parameter set, Anvil-Core can be seen more as a processor generator than a single processor core. Synthesizing different configurations can provide useful insight into the performance knobs that drive competitive IPC and frequency, exposing differences in logical performance, utilization, frequency, and power usage.
 
