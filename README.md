@@ -87,17 +87,16 @@ Anvil-Core reaches ~190-200 MHz on Artix-7 -3 in dual-issue configurations. The 
 
 | Configuration | Width | Cache (I/D) | PHT Size | CoreMark/MHz | IPC | MHz | CoreMark | LUTs | BRAMs |
 |---|---:|---|---:|---:|---:|---:|---:|---:|---:|
-| Area Optimized | 1 | 4K/8K | 32K | 2.600 | 0.673 | 200.20 | 520.5 | 9,487 | 7 |
-| Single Issue | 1 | 16K/16K | 16K | 3.233 | 0.837 | 184.60 | 596.8 | 16,693 | 12 |
-| GShare Disabled | 2 | 16K/16K | Off | 3.134 | 0.811 | 193.35 | 606.0 | 18,446 | 9 |
-| Baseline | 2 | 16K/16K | 16K | 4.275 | 1.105 | 192.12 | 821.3 | 18,583 | 13 |
-| Max PHT | 2 | 16K/16K | 256K | 4.505 | 1.164 | 184.81 | 832.6 | 18,389 | 49 |
-| Pipelined Divider | 2 | 16K/16K | 16K | 4.275 | 1.105 | 195.96 | 837.7 | 17,577 | 13 |
-| Baseline | 2 | None | 16K | 4.313 | 1.117 | 194.97 | 840.9 | 16,294 | 20 |
+| Minimum Area | 1 | 4K/8K | 32K | 2.600 | 0.673 | 200.20 | 520.5 | 9,487 | 7 |
+| Minimum BRAM | 1 | 4K/8K | 4K | 2.797 | 0.724 | 198.81 | 556.1 | 10,994 | 4.5 |
+| Single Issue | 1 | 4K/8K | 256K | 3.064 | 0.793 | 200.04 | 612.9 | 13,590 | 27 |
+| Compact Dual Issue | 2 | 4K/8K | 128K | 3.384 | 0.876 | 194.25 | 657.3 | 15,151 | 23 |
+| Small Caches | 2 | 4K/4K | 16K | 4.030 | 1.043 | 195.24 | 786.8 | 17,148 | 8 |
+| Bare BRAM, Small PHT | 2 | None | 4K | 4.005 | 1.038 | 200.04 | 801.2 | 16,109 | 19 |
+| Small D-Cache | 2 | 16K/4K | 16K | 4.284 | 1.108 | 197.32 | 845.3 | 17,358 | 11 |
 | Disabled RAS | 2 | 16K/16K | 16K | 4.225 | 1.093 | 200.16 | 845.7 | 17,666 | 13 |
-| Small D-Cache | 2 | 16K/4K | 16K | 4.278 | 1.106 | 197.86 | 846.4 | 17,590 | 11 |
-| Baseline | 2 | 16K/16K | 32K | 4.377 | 1.132 | 196.12 | 858.4 | 18,579 | 15 |
-| Baseline | 2 | None | 128K | 4.523 | 1.171 | 198.89 | 899.6 | 16,336 | 36 |
+| Best Cached | 2 | 16K/16K | 32K | 4.377 | 1.132 | 196.12 | 858.4 | 18,579 | 15 |
+| Best Overall | 2 | None | 128K | 4.523 | 1.171 | 198.89 | 899.6 | 16,336 | 36 |
 
 All listed configurations pass RISCOF and complete the Vivado implementation flow. MHz is a post-route estimate from a single run targeting 5 ns on xc7a100t-3. Configurations without caches include the on-chip RAM in their critical path.
 
