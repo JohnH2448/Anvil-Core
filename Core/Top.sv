@@ -17,8 +17,8 @@ module CoreTop
     input logic [31:0] fetch_replay_pc,
 
     // Interrupt sources from outside the core. timer_pending/software_pending
-    // are the CLINT levels behind mip.MTIP/mip.MSIP; an INT_EXTERNAL pulse on
-    // interrupt/interrupt_type sets the sticky mip.MEIP.
+    // are the CLINT levels behind mip.MTIP/mip.MSIP; an INT_EXTERNAL level on
+    // interrupt/interrupt_type drives mip.MEIP through one register.
     input logic timer_pending, software_pending,
     input logic interrupt,
     input Enumerations::InterruptType_ interrupt_type,

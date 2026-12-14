@@ -31,6 +31,11 @@ module SerialLane
     import DerivedParameters::*;
     import Enumerations::*;
     import Definitions::*;
+#(
+    // Width of the per-cycle retire counts; set by BackendTop from its
+    // writer count (counts span every writer, not issue slots).
+    parameter int unsigned RETIRE_WIDTH = 1
+)
 (
     input logic clk,
     input logic reset,
@@ -75,8 +80,9 @@ module SerialLane
     // timer_pending/software_pending: CLINT levels, mirrored directly by
     //   mip.MTIP/mip.MSIP as the spec requires (cleared at the source by
     //   writing mtimecmp/msip, never by trap entry).
-    // interrupt/interrupt_type: a pulse of type INT_EXTERNAL sets the sticky
-    //   mip.MEIP, which trap entry clears. Other pulse types are ignored.
+    // interrupt/interrupt_type: a level of type INT_EXTERNAL, registered once
+    //   into mip.MEIP (cleared at the source, never by trap entry). Other
+    //   types are ignored.
     input logic timer_pending, software_pending,
     input logic interrupt,
     input InterruptType_ interrupt_type,
@@ -121,8 +127,6 @@ module SerialLane
     output TrapType_ result_trap_type,
     output logic [31:0] result_pc
 );
-    // Width of the per-cycle retire counts.
-    localparam int unsigned RETIRE_WIDTH = $clog2(ISSUE_WIDTH + 1);
     logic reset_reg;
     always_ff @(posedge clk) reset_reg <= reset;
     logic reset_active;
@@ -196,7 +200,7 @@ module SerialLane
     // as machine mode (2'b11) and FS (14:13) reads zero. Everything else is zero.
     // mie/mip: only MSI (bit 3), MTI (bit 7) and MEI (bit 11) exist.
     // mip is read-only to CSR instructions. MTIP and MSIP mirror the CLINT
-    // levels. MEIP is set by an external pulse and cleared when taken.
+    // levels. MEIP is the external level, registered once.
     // mtvec: direct mode only (MODE, bits 1:0, reads zero).
     // mepc: bit 0 reads zero (IALIGN = 16 with C).
     // SOFTWARE CONTRACT: mtvec and mepc are not range-checked. Software must
@@ -362,16 +366,7 @@ module SerialLane
     TrapType_ interrupt_live;
 
     logic entry_interrupt, entry_still_enabled, take_trap, take_mret;
-    logic [2:0] entry_bit;
     always_comb begin
-        entry_bit = '0;
-        unique case (interrupt_live)
-            SOFTWARE_INTERRUPT: entry_bit = 3'b001;
-            TIMER_INTERRUPT: entry_bit = 3'b010;
-            EXTERNAL_INTERRUPT: entry_bit = 3'b100;
-            NONE, ILLEGAL, MISALIGNED_STORE, MISALIGNED_LOAD, MISALIGNED_INST, ECALL, EBREAK,
-            STORE_ACCESS_FAULT, LOAD_ACCESS_FAULT, INST_ACCESS_FAULT, BUS_FAULT: ;
-        endcase
         entry_interrupt = trap_entry_type inside {SOFTWARE_INTERRUPT, TIMER_INTERRUPT, EXTERNAL_INTERRUPT};
         entry_still_enabled = |enabled;
         take_mret = trap_entry && trap_entry_mret;
@@ -476,7 +471,7 @@ module SerialLane
         else interrupt_request <= interrupt_live;
     end
 
-    wire external_set = interrupt && interrupt_type == INT_EXTERNAL;
+    wire external_level = interrupt && interrupt_type == INT_EXTERNAL;
 
     always_ff @(posedge clk) begin
         if (reset_active) begin
@@ -486,9 +481,9 @@ module SerialLane
             external_pending <= 1'b0;
             // mtvec/mepc/mcause/mscratch are unspecified at reset (priv spec).
         end else begin
-            // A new external pulse wins over the clear on entry. MTIP/MSIP
-            // are levels and are not touched by trap entry.
-            external_pending <= (external_pending && !(take_trap && entry_bit[2])) || external_set;
+            // All three mip bits are levels; trap entry touches none of them.
+            // MEIP is one register stage behind the external source.
+            external_pending <= external_level;
             mepc_value <= mepc_next; // trap entry or a CSR write (mepc_next)
             mtvec_base <= mtvec_next;
             if (take_trap) begin

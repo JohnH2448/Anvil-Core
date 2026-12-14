@@ -26,7 +26,7 @@ module BackendTop
     output logic redirect_fence, // the trap redirect is a FENCE/FENCE.I retire (BTB clear)
     // CLINT mtime for the time/timeh CSRs.
     input logic [63:0] time_value,
-    // CLINT levels for mip.MTIP/mip.MSIP; an INT_EXTERNAL pulse sets mip.MEIP.
+    // CLINT levels for mip.MTIP/mip.MSIP; an INT_EXTERNAL level drives mip.MEIP (registered).
     input logic timer_pending, software_pending,
     input logic interrupt,
     input Enumerations::InterruptType_ interrupt_type,
@@ -350,7 +350,7 @@ module BackendTop
             assign redirect_age[i] = 'x;
             assign target[i] = 'x;
             assign writer_trap[SERIAL_WRITER] = result_trap[i];
-            SerialLane lane (
+            SerialLane #(.RETIRE_WIDTH(RETIRE_WIDTH)) lane (
                 .clk, .reset, .stall, .iteration_stall_out(iteration_stall[i]),
                 .decoder_packet(decoder_packet[i]), .issuer_packet(issuer_packet[i]), .accept(accept_vector[i]), .recovery_flush(redirect_taken),
                 .trap_flush(trap),

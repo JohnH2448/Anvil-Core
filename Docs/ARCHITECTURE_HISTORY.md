@@ -4189,3 +4189,25 @@ Validation: none. Not linted, simulated or synthesized.
 - CmodLLM/SystemTop.sv (local, not shipped) instantiates UART without rx_irq; the new output is left unconnected there.
 - Software (local Doom port, not shipped): zed_syscalls.c trap_handler calls uart_rx_isr() on MCAUSE_EXTERNAL_IRQ (weak default drains RX_DATA); doomgeneric_anvil.c defines it.
 - Validation: none (no simulation or synthesis run).
+
+## 2026-12-08 - External interrupt is level-sensitive (mip.MEIP registered from the source)
+
+- Reason: user request. Match the spec model and the CLINT bits: mip.MEIP reflects the source's request level and is cleared at the source, not by trap entry. Replaces the pulse-and-sticky scheme from the previous entry.
+- UART.sv: rx_irq is now a level, = rx_ready (RX_READY; a flop, reset low). It rises when a byte lands in RX_DATA and drops when software reads RX_DATA. The rx_done pulse flop is removed.
+- SerialLane.sv: external_pending <= interrupt && interrupt_type == INT_EXTERNAL every cycle (user requirement: one register between the source and the mip CSR). The trap-entry clear and the entry_bit decode it used are removed. All three mip bits are now levels; trap entry touches none of them. The interface (interrupt, interrupt_type) is unchanged; other types are still ignored.
+- SystemTop.sv, Top.sv, Backend/Top.sv: comments only (interrupt = uart_rx_irq, INT_EXTERNAL, as before).
+- Software: Software/syscalls.c gains a weak uart_rx_isr() that reads RX_DATA until RX_READY clears, called from trap_handler on MCAUSE_EXTERNAL_IRQ (previously the case did nothing). The local Doom port (zed_syscalls.c, doomgeneric_anvil.c) already drains in a loop; comment updated.
+- Invariant: the handler must drain RX_READY, or it re-enters immediately (correct level behavior). Latency from the RX_DATA read to MEIP low is about three cycles (UART registered bus input, rx_ready, MEIP flop) plus the registered interrupt_request; an MRET reached sooner would take one spurious trap that finds RX empty (harmless).
+- Tradeoffs: no lost requests while masked (as before); no empty traps for bytes already drained by the loop (the pulse scheme produced those); one fewer flop and set/clear priority in SerialLane. Data loss is still bounded by the UART's single RX byte when interrupts stay masked for more than a byte time.
+- The ZedBoard bitstream on the SD card predates this change.
+- Validation: none (no simulation or synthesis run).
+
+
+## 2026-12-10 - SerialLane retire-count width comes from BackendTop
+
+- Problem: SerialLane derived its own RETIRE_WIDTH = $clog2(ISSUE_WIDTH + 1), declared in the module body after the port list used it (a forward reference; non-standard, accepted by Vivado and Verilator). BackendTop sizes retire_count / retire_older / issue_older as $clog2(WRITERS + 1), WRITERS = RF_LANES + 1. Whenever WRITERS > ISSUE_WIDTH the port connection silently dropped high bits. More than ISSUE_WIDTH final-slot instructions can retire on one edge when lanes of different depth align, so minstret (and the same-cycle retire_after arithmetic for an minstret read) could be miscounted.
+- Change: SerialLane now takes RETIRE_WIDTH as a parameter (declared in its parameter port list, before use); the local derivation is removed. BackendTop instantiates it with #(.RETIRE_WIDTH(RETIRE_WIDTH)), its single WRITERS-based definition.
+- Affected files: Core/Backend/Execute/Serial/SerialLane.sv, Core/Backend/Top.sv.
+- Invariant: one definition of the retire-count width, sized for every writer retiring on one edge.
+- Tradeoffs: the minstret counters widen by a bit in configurations where WRITERS exceeds ISSUE_WIDTH; no timing structure change intended.
+- Validation: none (no simulation or synthesis run).

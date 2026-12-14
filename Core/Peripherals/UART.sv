@@ -8,8 +8,8 @@
 // Offsets 5-7 read undefined and ignore writes. Only address[4:2] is decoded,
 // so the registers alias across the UART region.
 //
-// rx_irq: one-cycle pulse when a received byte lands in RX_DATA (the cycle
-// RX_READY sets), for the core's external interrupt (mip.MEIP).
+// rx_irq: level, = RX_READY (a received byte is waiting), for the core's
+// external interrupt (mip.MEIP). It drops when software reads RX_DATA.
 //
 // Bus interface: every bus input is registered unconditionally on arrival, and
 // a write takes effect from those registers one cycle later. The read data is
@@ -165,8 +165,6 @@ module UART
             else if (load && offset == 3'd2) rx_ready <= 1'b0;
         end
     end
-    always_ff @(posedge clk) begin
-        rx_irq <= !reset_active && rx_done;
-    end
+    assign rx_irq = rx_ready; // a flop, reset low
 
 endmodule
