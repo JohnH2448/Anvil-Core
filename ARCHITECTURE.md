@@ -9,22 +9,38 @@ Anvil-Core is a high-performance, heavily parameterizable processor provided as 
 This document primarily serves to benefit the casual observer. That is, someone interested in the design for the microarchitectural specificities that allow it to function as a system. This is not an integration guide, Q/A section, or research paper. Many questions may very well be answerable in these categories through careful reading of this document, but that is not its primary reason to exist. Rather, it is a collection of how the processor works as a microarchitecture, giving insight into the design process, performance tradeoffs, decisions made, lessons learned, and data gathered. Authoring this allows myself as a designer to maintain a coherent blueprint of my own approach as well, which gets increasingly difficult to maintain internally as the design complexity increases. With that, the rest of the document will begin technical detail.
 
 ## Overall Architecture
+Anvil-Core is an in-order processor built from parallel "lanes" that all move together. Each lane is a short, heterogeneous pipeline with capabilities selected at elaboration time. Lanes are assorted by execution class to improve locality and reduce forward routing. The whole backend advances one step or freezes as a unit, which provides a key invariant to the design; the position of every operand is known precisely at issue time. Using that guarantee, the frontend is designed specifically to extract advantage from it. It accomplishes this through the use of a "Producer Table", which maintains in-flight work and where it physically resides. 
+
+Anvil-Core also aims to maintain highly parametrizable RTL, complementing its already modular architecture. All top-level parameters are centralized in the authoritative ``Parameters.sv`` file, which serves as the single source of truth for elaboration-time design decisions. The architecture deliberately exposes a substantial design space, allowing optimal configurations to emerge through systematic exploration rather than predetermined design choices. This flexibility also lends itself to research into architectural tradeoffs and their effects on frequency, area, IPC, and benchmark performance. To demonstrate the utility of this approach, a 365-configuration design space exploration was conducted, collecting synthesis, benchmark, correctness, and performance counter data for each tested configuration. The complete results are available in this repository as ``results.csv``.
+
+Notable results were compiled into the following table, demonstrating a sample of the user-specific needs that may be satisfied using the same RTL with altered parameters.
+
+| Configuration | Width | Cache (I/D) | PHT Size | CoreMark/MHz | IPC | MHz | CoreMark | LUTs | BRAMs |
+|---|---:|---|---:|---:|---:|---:|---:|---:|---:|
+| Minimum Area | 1 | 4K/8K | 32K | 2.600 | 0.673 | 200.20 | 520.5 | 9,487 | 7 |
+| Minimal BRAM | 1 | 4K/8K | 4K | 2.797 | 0.724 | 198.81 | 556.1 | 10,994 | 4.5 |
+| Single Issue | 1 | 4K/8K | 256K | 3.064 | 0.793 | 200.04 | 612.9 | 13,590 | 27 |
+| Compact Dual Issue | 2 | 4K/8K | 128K | 3.384 | 0.876 | 194.25 | 657.3 | 15,151 | 23 |
+| Small Caches | 2 | 4K/4K | 16K | 4.030 | 1.043 | 195.24 | 786.8 | 17,148 | 8 |
+| Bare BRAM, Small PHT | 2 | None | 4K | 4.005 | 1.038 | 200.04 | 801.2 | 16,109 | 19 |
+| Small D-Cache | 2 | 16K/4K | 16K | 4.284 | 1.108 | 197.32 | 845.3 | 17,358 | 11 |
+| Disabled RAS | 2 | 16K/16K | 16K | 4.225 | 1.093 | 200.16 | 845.7 | 17,666 | 13 |
+| Best Cached | 2 | 16K/16K | 32K | 4.377 | 1.132 | 196.12 | 858.4 | 18,579 | 15 |
+| Best Overall | 2 | None | 128K | 4.523 | 1.171 | 198.89 | 899.6 | 16,336 | 36 |
+
 
 ## Lane Model and Behavior
 
+
+## Fetch Design and Speculation
+
 ## Producer Tracking
-
-## Fetch Design
-
-## Branch Speculation
 
 ## Decode and Issue
 
 ## Backend Behavior
 
 ## Integer Lanes
-
-## Branch Evaluation
 
 ## Multiplier Design
 
@@ -41,11 +57,11 @@ Under Construction
 ## Floating Point Lanes
 Under Construction
 
-## Writeback and Register Files
+## Writeback
+
+## Register Files and XOR
 
 ## Trap Handling
-
-
 
 ## Memory Lanes
 Memory operations, in particular loads, must be handled differently than most other instructions due to their variable latency nature. Given that the pipeline design is strictly in order, an instruction dependent on load data MUST stall itself and everything younger to prevent correctness issues. There is no replay mechanism to otherwise repair an instruction if it were to continue past its operand selection stage missing its dependency data. Additionally, even in the case where a load does not have any immediate dependencies on its result, it still must stall the pipeline to maintain in-order semantics before it commits to the register file. No younger instruction may commit to the register file until the load has completed and commit entirely. Without this, unintentional WAW among other correctness issues are possible, corrupting the register file state and breaking flush recovery. Given these invariants, the memory architecture must satisfy them in a way that preserves correctness while also minimizing backend stall cycles.
