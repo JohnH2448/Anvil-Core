@@ -28,9 +28,32 @@ Notable results were compiled into the following table, demonstrating a sample o
 | Best Cached | 2 | 16K/16K | 32K | 4.377 | 1.132 | 196.12 | 858.4 | 18,579 | 15 |
 | Best Overall | 2 | None | 128K | 4.523 | 1.171 | 198.89 | 899.6 | 16,336 | 36 |
 
-
 ## Lane Model and Behavior
+As stated prior, Anvil-Core conforms to a backend model centered around heterogeneous "lanes" that handle classifications of operations dependent on their static type. At elaboration time, the RTL generator accepts several parameters that model the shape and capability of the backend. Primarily, the generator expects a count and capability mask for every lane, as well as a global unroll integer that applies to the entire backend evenly. These options are all found in the top level ``Parameters.sv`` and are modeled by the following parameters:
 
+```sv
+    parameter unsigned EXECUTION_UNROLL = 2;
+
+    parameter unsigned INTEGER_LANE_COUNT = 2;
+    // Mask [3:0] = {DIV, MUL, BRU, ALU}
+    parameter logic [3:0] INTEGER_LANE_CAPABILITIES [(INTEGER_LANE_COUNT > 0 ? INTEGER_LANE_COUNT : 1)] = '{
+        4'b1111,
+        4'b0011
+    };
+    parameter unsigned MEMORY_LANE_COUNT = 1;
+    // Mask [2:0] = {FLOAT, ATOMIC, MEMORY}
+    parameter logic [2:0] MEMORY_LANE_CAPABILITIES [(MEMORY_LANE_COUNT > 0 ? MEMORY_LANE_COUNT : 1)] = '{
+        3'b001
+    };
+    parameter unsigned FLOATING_LANE_COUNT = 0;
+    // Mask [1:0] = {CONVERSION, FLOAT}
+    parameter logic [1:0] FLOATING_LANE_CAPABILITIES [(FLOATING_LANE_COUNT > 0 ? FLOATING_LANE_COUNT : 1)] = '{
+        2'b11
+    };
+```
+In the above set, a mask is required by each instantiated lane to declare its hardware capabilities. Thus, a backend that desires three integer lanes would configure ``INTEGER_LANE_COUNT = 3`` and configure 3 mask entries. The mask entries are represented by the 4 bit set 4'{xxxx}, of which any combination of hot signals is valid. ``'{4'b1111, 4'b0011, 4'b0001}`` would be an example of a reasonable configuration that satisfies the generators desired mask count. As specified by the comment above the mask variable, index[3] instantiates a divider, index[2] instantiates a multiplier, index[1] instantiates a BRU, and index[0] instantiates an ALU. This "lane" oriented model is particularly useful for deriving optimal configurations given a specific workload. It may be useful to instantiate two multiplier enabled lanes for workloads that oftentimes contain multiplication pairs, for example. 
+
+Once the lanes have been counted and configured, their capabilities become visible to the issuer logic. Every cycle, the issuer examines available execution units to decide legal issue pairings. Since the CPU is purely in order, the issuer contains the next unissued sequential instructions in its post-decode buffer. It verifies execution lanes are available and deposits them.
 
 ## Fetch Design and Speculation
 
@@ -48,6 +71,7 @@ Notable results were compiled into the following table, demonstrating a sample o
 
 ## Memory Lanes and LSU
 Floating Point Support Under Construction
+Rationale for single lane
 
 ## Atomic Microcode
 Under Construction
@@ -62,6 +86,10 @@ Under Construction
 ## Register Files and XOR
 
 ## Trap Handling
+
+## Performance
+
+## Configuration Guide
 
 ## Memory Lanes
 Memory operations, in particular loads, must be handled differently than most other instructions due to their variable latency nature. Given that the pipeline design is strictly in order, an instruction dependent on load data MUST stall itself and everything younger to prevent correctness issues. There is no replay mechanism to otherwise repair an instruction if it were to continue past its operand selection stage missing its dependency data. Additionally, even in the case where a load does not have any immediate dependencies on its result, it still must stall the pipeline to maintain in-order semantics before it commits to the register file. No younger instruction may commit to the register file until the load has completed and commit entirely. Without this, unintentional WAW among other correctness issues are possible, corrupting the register file state and breaking flush recovery. Given these invariants, the memory architecture must satisfy them in a way that preserves correctness while also minimizing backend stall cycles.
