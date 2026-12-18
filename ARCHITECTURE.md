@@ -66,6 +66,46 @@ On paper, the second option seems ideal. Assuming forwarding covers the full spe
 ## Fetch Design and Speculation
 The fetch unit can be thought of as the following: a memory bus and speculative program counter continue to fetch instructions ahead of the program. They feed registers that pre-decode instructions, apply branch prediction and PC redirects, and then checks into an instruction FIFO. The instruction FIFO maintains instructions in speculated order, not strictly program order. Thus, if a branch is found in an instruction word, the speculation machinery preemptively redirects the PC prior to FIFO check-in and treats the predicted target as the next sequential instruction.
 
+### GShare (GHR depth)
+| GHR / PHT | CoreMark/MHz | Mispredicts | Fmax est (MHz) |
+|---|---|---|---|
+| NONE | 3.134 | 134,975 | 193.4 |
+| 8 / 256 | 3.554 | 86,823 | 184.4 |
+| 10 / 1K | 3.709 | 73,197 | 190.3 |
+| 12 / 4K | 3.978 | 52,442 | 188.7 |
+| 13 / 8K | 4.148 | 40,888 | 188.1 |
+| 14 / 16K | 4.275 | 32,908 | 192.1 |
+| 15 / 32K | 4.377 | 27,039 | 196.1 |
+| 16 / 64K | 4.449 | 22,882 | 183.1 |
+| 17 / 128K | 4.479 | 21,199 | 185.4 |
+| 18 / 256K | 4.505 | 19,922 | 184.8 |
+
+### BTB
+| BTB entries | CoreMark/MHz | Mispredicts | Fmax est (MHz) |
+|---|---|---|---|
+| NONE | 4.229 | 27,095 | 189.8 |
+| 32 | 4.270 | 32,170 | 186.6 |
+| 64 | 4.275 | 32,908 | 192.1 |
+| 128 | 4.275 | 33,226 | 189.5 |
+| 256 | 4.288 | 33,214 | 182.4 |
+| 512 | 4.285 | 33,519 | 181.7 |
+
+### RAS
+| RAS depth | CoreMark/MHz | Mispredicts | Fmax est (MHz) |
+|---|---|---|---|
+| NONE | 4.225 | 35,541 | 200.2 |
+| 4 | 4.275 | 32,908 | 192.1 |
+| 8 | 4.275 | 32,908 | 190.7 |
+| 16 | 4.275 | 32,908 | 193.6 |
+
+### Fetch FIFO
+| FIFO depth | CoreMark/MHz | Mispredicts | Fmax est (MHz) |
+|---|---|---|---|
+| 4 | 3.636 | 27,280 | 177.5 |
+| 8 | 4.275 | 32,908 | 192.1 |
+| 16 | 4.223 | 37,511 | 178.3 |
+| 32 | 4.212 | 38,356 | 181.3 |
+
 ## Producer Tracking
 
 ## Decode and Issue
@@ -81,6 +121,8 @@ The fetch unit can be thought of as the following: a memory bus and speculative 
 ## Memory Lanes and LSU
 Floating Point Support Under Construction
 Rationale for single lane
+
+## Cache Design and Crossbar
 
 ## Atomic Microcode
 Under Construction
