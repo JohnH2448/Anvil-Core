@@ -66,7 +66,7 @@ package Parameters;
     parameter bit ENABLE_GSHARE = 1;
     // GShare global history length in branches; the PHT has 2^GSHARE_GHR_DEPTH
     // entries (the index is the PC XOR the full history)
-    parameter unsigned GSHARE_GHR_DEPTH = 16;
+    parameter unsigned GSHARE_GHR_DEPTH = 18;
     // GShare PHT in block RAM (synchronous reads, read with the fetch request);
     // 0 = distributed (LUT) RAM with asynchronous reads
     parameter bit GSHARE_PHT_BRAM = 1;
