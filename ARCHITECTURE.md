@@ -9,14 +9,104 @@ Anvil-Core is a high-performance, heavily parameterizable processor provided as 
 This document primarily serves to benefit the casual observer. That is, someone interested in the design for the microarchitectural specificities that allow it to function as a system. This is not an integration guide, Q/A section, or research paper. Many questions may very well be answerable in these categories through careful reading of this document, but that is not its primary reason to exist. Rather, it is a collection of how the processor works as a microarchitecture, giving insight into the design process, performance tradeoffs, decisions made, lessons learned, and data gathered. Authoring this allows myself as a designer to maintain a coherent blueprint of my own approach as well, which gets increasingly difficult to maintain internally as the design complexity increases. With that, the rest of the document will begin technical detail.
 
 ## Overall Architecture
+Anvil-Core is an in-order processor built from parallel "lanes" that all move together. Each lane is a short, heterogeneous pipeline with capabilities selected at elaboration time. Lanes are assorted by execution class to improve locality and reduce forward routing. The whole backend advances one step or freezes as a unit, which provides a key invariant to the design; the position of every operand is known precisely at issue time. Using that guarantee, the frontend is designed specifically to extract advantage from it. It accomplishes this through the use of a "Producer Table", which maintains in-flight work and where it physically resides. 
+
+Anvil-Core also aims to maintain highly parametrizable RTL, complementing its already modular architecture. All top-level parameters are centralized in the authoritative ``Parameters.sv`` file, which serves as the single source of truth for elaboration-time design decisions. The architecture deliberately exposes a substantial design space, allowing optimal configurations to emerge through systematic exploration rather than predetermined design choices. This flexibility also lends itself to research into architectural tradeoffs and their effects on frequency, area, IPC, and benchmark performance. To demonstrate the utility of this approach, a 365-configuration design space exploration was conducted, collecting synthesis, benchmark, correctness, and performance counter data for each tested configuration. The complete results are available in this repository as ``results.csv``.
+
+Notable results were compiled into the following table, demonstrating a sample of the user-specific needs that may be satisfied using the same RTL with altered parameters.
+
+| Configuration | Width | Cache (I/D) | PHT Size | CoreMark/MHz | IPC | MHz | CoreMark | LUTs | BRAMs |
+|---|---:|---|---:|---:|---:|---:|---:|---:|---:|
+| Minimum Area | 1 | 4K/8K | 32K | 2.600 | 0.673 | 200.20 | 520.5 | 9,487 | 7 |
+| Minimal BRAM | 1 | 4K/8K | 4K | 2.797 | 0.724 | 198.81 | 556.1 | 10,994 | 4.5 |
+| Single Issue | 1 | 4K/8K | 256K | 3.064 | 0.793 | 200.04 | 612.9 | 13,590 | 27 |
+| Compact Dual Issue | 2 | 4K/8K | 128K | 3.384 | 0.876 | 194.25 | 657.3 | 15,151 | 23 |
+| Small Caches | 2 | 4K/4K | 16K | 4.030 | 1.043 | 195.24 | 786.8 | 17,148 | 8 |
+| Bare BRAM, Small PHT | 2 | None | 4K | 4.005 | 1.038 | 200.04 | 801.2 | 16,109 | 19 |
+| Small D-Cache | 2 | 16K/4K | 16K | 4.284 | 1.108 | 197.32 | 845.3 | 17,358 | 11 |
+| Disabled RAS | 2 | 16K/16K | 16K | 4.225 | 1.093 | 200.16 | 845.7 | 17,666 | 13 |
+| Best Cached | 2 | 16K/16K | 32K | 4.377 | 1.132 | 196.12 | 858.4 | 18,579 | 15 |
+| Best Overall | 2 | None | 128K | 4.523 | 1.171 | 198.89 | 899.6 | 16,336 | 36 |
 
 ## Lane Model and Behavior
+As stated prior, Anvil-Core conforms to a backend model centered around heterogeneous "lanes" that handle classifications of operations according to their static type. At elaboration time, the RTL generator accepts several parameters that model the shape and capabilities of the backend. Primarily, the generator expects a count for each lane type and a capability mask for every lane, as well as a global unroll integer that applies evenly to the entire backend. These options are all found in the top-level ``Parameters.sv`` file and are modeled by the following parameters:
+
+```sv
+    parameter unsigned EXECUTION_UNROLL = 2;
+
+    parameter unsigned INTEGER_LANE_COUNT = 2;
+    // Mask [3:0] = {DIV, MUL, BRU, ALU}
+    parameter logic [3:0] INTEGER_LANE_CAPABILITIES [(INTEGER_LANE_COUNT > 0 ? INTEGER_LANE_COUNT : 1)] = '{
+        4'b1111,
+        4'b0011
+    };
+    parameter unsigned MEMORY_LANE_COUNT = 1;
+    // Mask [2:0] = {FLOAT, ATOMIC, MEMORY}
+    parameter logic [2:0] MEMORY_LANE_CAPABILITIES [(MEMORY_LANE_COUNT > 0 ? MEMORY_LANE_COUNT : 1)] = '{
+        3'b001
+    };
+    parameter unsigned FLOATING_LANE_COUNT = 0;
+    // Mask [1:0] = {CONVERSION, FLOAT}
+    parameter logic [1:0] FLOATING_LANE_CAPABILITIES [(FLOATING_LANE_COUNT > 0 ? FLOATING_LANE_COUNT : 1)] = '{
+        2'b11
+    };
+```
+
+In the above set, each instantiated lane requires a mask to declare its hardware capabilities. Thus, a backend that requires three integer lanes would set ``INTEGER_LANE_COUNT = 3`` and configure three mask entries. The integer lane mask entries are represented by 4-bit values of the form ``4'bxxxx``, in which any combination of asserted bits is valid. ``'{4'b1111, 4'b0011, 4'b0001}`` would be an example of a reasonable configuration that satisfies the generator's expected mask count. As specified by the comment above the mask variable, bit [3] instantiates a divider, bit [2] instantiates a multiplier, bit [1] instantiates a BRU, and bit [0] instantiates an ALU. This "lane"-oriented model is particularly useful for deriving optimal configurations given a specific workload. It may be useful to instantiate two multiplier-enabled lanes for workloads that frequently contain multiplication pairs, for example.
+
+Once the lanes have been counted and configured, their capabilities become visible to the issuer logic. Every cycle, the issuer examines available execution units to determine legal issue pairings. Since the CPU is purely in-order, the issuer contains the next unissued sequential instructions in its post-decode buffer. It verifies that compatible execution lanes are available and dispatches the instructions accordingly. To illustrate this, if a dual-issue configuration had one integer lane with multiplication enabled and one plain ALU integer lane, the issuer would refuse to dual-issue two sequential multiplies while allowing a MUL + ALU or ALU + MUL pairing. The hardware you assign to each lane at elaboration time directly influences legal issue pairings and thus IPC.
+
+On top of the per-lane configuration is the global ``EXECUTION_UNROLL`` parameter. Unlike lane modifications, this parameter must be applied uniformly across the entire backend pipeline. This invariant exists so that the pipeline is guaranteed to move in lockstep toward commit, which is the key assumption underlying knowledge of operand positions at issue time. Operand position knowledge is covered later in this document, but for now, it is important to establish why this invariant exists. Given this premise, ``EXECUTION_UNROLL`` dictates how many stages the global execution pipeline is "unrolled" into. To illustrate this, consider a divider. In this design, the divider consists of 13 stages. Consider two possibilities for how this might be handled in an in-order pipeline:
+
+- The pipeline has one canonical execution stage. The first cycle of the divide is processed without a stall, and every subsequent cycle stalls the preceding pipeline stages until the result is produced. Even if no dependency exists, this behavior is necessary to maintain the ordering invariants required for correctness. Thus, in this model, the backend must incur a 12-cycle stall per divide operation.
+- The pipeline "unrolls" to 13 stages. Thus, the divider logic is distributed across the 13 unrolled pipeline stages. Other instructions flow alongside the divider, oftentimes through pure padding stages. The divide operation now introduces no structural stalls at a relatively low additional execution logic cost. Instructions that finish in, say, one cycle are simply carried through the pipeline unchanged until they commit.
+
+On paper, the second option seems ideal. Assuming forwarding covers the full speculative space of the pipeline, the second option inherently facilitates higher IPC by removing a major cause of stalling while otherwise maintaining performance (excluding mitigating factors such as the increased cost of pipeline flushes). However, as computer architecture can never be easy, it becomes evident that the forwarding network grows considerably with every stage added. On FPGAs in particular, this can be extremely difficult to route efficiently. Thus, a "sweet spot" exists somewhere that eliminates as much stalling as possible while keeping forwarding off the critical path. This is the exact rationale for the inclusion of the ``EXECUTION_UNROLL`` parameter.
+
+## Fetch Design and Speculation
+The fetch unit can be thought of as the following: a memory bus and speculative program counter continue to fetch instructions ahead of the program. They feed registers that pre-decode instructions, apply branch prediction and PC redirects, and then checks into an instruction FIFO. The instruction FIFO maintains instructions in speculated order, not strictly program order. Thus, if a branch is found in an instruction word, the speculation machinery preemptively redirects the PC prior to FIFO check-in and treats the predicted target as the next sequential instruction.
+
+### GShare (GHR depth)
+| GHR / PHT | CoreMark/MHz | Mispredicts | Fmax est (MHz) |
+|---|---|---|---|
+| NONE | 3.134 | 134,975 | 193.4 |
+| 8 / 256 | 3.554 | 86,823 | 184.4 |
+| 10 / 1K | 3.709 | 73,197 | 190.3 |
+| 12 / 4K | 3.978 | 52,442 | 188.7 |
+| 13 / 8K | 4.148 | 40,888 | 188.1 |
+| 14 / 16K | 4.275 | 32,908 | 192.1 |
+| 15 / 32K | 4.377 | 27,039 | 196.1 |
+| 16 / 64K | 4.449 | 22,882 | 183.1 |
+| 17 / 128K | 4.479 | 21,199 | 185.4 |
+| 18 / 256K | 4.505 | 19,922 | 184.8 |
+
+### BTB
+| BTB entries | CoreMark/MHz | Mispredicts | Fmax est (MHz) |
+|---|---|---|---|
+| NONE | 4.229 | 27,095 | 189.8 |
+| 32 | 4.270 | 32,170 | 186.6 |
+| 64 | 4.275 | 32,908 | 192.1 |
+| 128 | 4.275 | 33,226 | 189.5 |
+| 256 | 4.288 | 33,214 | 182.4 |
+| 512 | 4.285 | 33,519 | 181.7 |
+
+### RAS
+| RAS depth | CoreMark/MHz | Mispredicts | Fmax est (MHz) |
+|---|---|---|---|
+| NONE | 4.225 | 35,541 | 200.2 |
+| 4 | 4.275 | 32,908 | 192.1 |
+| 8 | 4.275 | 32,908 | 190.7 |
+| 16 | 4.275 | 32,908 | 193.6 |
+
+### Fetch FIFO
+| FIFO depth | CoreMark/MHz | Mispredicts | Fmax est (MHz) |
+|---|---|---|---|
+| 4 | 3.636 | 27,280 | 177.5 |
+| 8 | 4.275 | 32,908 | 192.1 |
+| 16 | 4.223 | 37,511 | 178.3 |
+| 32 | 4.212 | 38,356 | 181.3 |
 
 ## Producer Tracking
-
-## Fetch Design
-
-## Branch Speculation
 
 ## Decode and Issue
 
@@ -24,14 +114,15 @@ This document primarily serves to benefit the casual observer. That is, someone 
 
 ## Integer Lanes
 
-## Branch Evaluation
-
 ## Multiplier Design
 
 ## Divider Design
 
 ## Memory Lanes and LSU
 Floating Point Support Under Construction
+Rationale for single lane
+
+## Cache Design and Crossbar
 
 ## Atomic Microcode
 Under Construction
@@ -41,11 +132,15 @@ Under Construction
 ## Floating Point Lanes
 Under Construction
 
-## Writeback and Register Files
+## Writeback
+
+## Register Files and XOR
 
 ## Trap Handling
 
+## Performance
 
+## Configuration Guide
 
 ## Memory Lanes
 Memory operations, in particular loads, must be handled differently than most other instructions due to their variable latency nature. Given that the pipeline design is strictly in order, an instruction dependent on load data MUST stall itself and everything younger to prevent correctness issues. There is no replay mechanism to otherwise repair an instruction if it were to continue past its operand selection stage missing its dependency data. Additionally, even in the case where a load does not have any immediate dependencies on its result, it still must stall the pipeline to maintain in-order semantics before it commits to the register file. No younger instruction may commit to the register file until the load has completed and commit entirely. Without this, unintentional WAW among other correctness issues are possible, corrupting the register file state and breaking flush recovery. Given these invariants, the memory architecture must satisfy them in a way that preserves correctness while also minimizing backend stall cycles.
