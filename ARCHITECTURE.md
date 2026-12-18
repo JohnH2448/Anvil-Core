@@ -64,6 +64,7 @@ On top of the per-lane configuration is the global ``EXECUTION_UNROLL`` paramete
 On paper, the second option seems ideal. Assuming forwarding covers the full speculative space of the pipeline, the second option inherently facilitates higher IPC by removing a major cause of stalling while otherwise maintaining performance (excluding mitigating factors such as the increased cost of pipeline flushes). However, as computer architecture can never be easy, it becomes evident that the forwarding network grows considerably with every stage added. On FPGAs in particular, this can be extremely difficult to route efficiently. Thus, a "sweet spot" exists somewhere that eliminates as much stalling as possible while keeping forwarding off the critical path. This is the exact rationale for the inclusion of the ``EXECUTION_UNROLL`` parameter.
 
 ## Fetch Design and Speculation
+The fetch unit can be thought of as the following: a memory bus and speculative program counter continue to fetch instructions ahead of the program. They feed registers that pre-decode instructions, apply branch prediction and PC redirects, and then checks into an instruction FIFO. The instruction FIFO maintains instructions in speculated order, not strictly program order. Thus, if a branch is found in an instruction word, the speculation machinery preemptively redirects the PC prior to FIFO check-in and treats the predicted target as the next sequential instruction.
 
 ## Producer Tracking
 
