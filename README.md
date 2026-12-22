@@ -112,4 +112,4 @@ See ``ARCHITECTURE.md`` for technical reference, design philosophy, and performa
 
 ## To-Do
 - F and A backend configurations are currently unsupported. The frontend will decode them but fail at issue time.
-- Late ALU trickery
+- Integer pipeline is reaching limits, need better cache design
