@@ -108,6 +108,7 @@ module SerialLane
     // PC + 4 (FENCE.I), or the instruction's own PC (an interrupt no longer
     // enabled: refetch).
     output logic [31:0] trap_target,
+    output logic [31:0] trap_row_next, // fetch_row_after(trap_target)
 
     // Result Broadcast (final slot)
     output logic [31:0] result_data,
@@ -451,6 +452,7 @@ module SerialLane
         target_refetch_q <= trap_edge_interrupt ? trap_edge_pc : vector;
     end
     assign trap_target = entry_still_enabled ? target_vector_q : target_refetch_q;
+    assign trap_row_next = entry_still_enabled ? fetch_row_after(target_vector_q) : fetch_row_after(target_refetch_q);
 
     // Live request, standard priority: MEI, MSI, MTI. Trap entry uses it for
     // the entry bit and mcause.

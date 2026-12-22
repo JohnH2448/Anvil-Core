@@ -50,8 +50,15 @@ package Parameters;
     };
     // Quotient bits the divider resolves per stage (radix 2^N, range 1..4)
     parameter unsigned DIVIDER_AUTO_PIPE = 2;
+    // Reuses one divider step instead of unrolling them and skips the dividend's
+    // leading zero nibbles (DividerIterative.sv; needs DIVIDER_AUTO_PIPE 1, 2 or 4)
+    parameter bit ENABLE_ITERATIVE_DIVIDER = 1;
     // FP loads forward to FP consumers only from the register file
     parameter bit FP_LOAD_RF_ONLY = 0; // need to use this when designing memory/float lanes and their ports
+
+    // Memory slots store loads already formatted (byte shift, extension) instead
+    // of formatting them at every reader (needs both early load forwards)
+    parameter bit ENABLE_FORMATTED_LOADS = 1;
 
     // ------------------------------------------------------------ Fetch
 
@@ -59,6 +66,16 @@ package Parameters;
     parameter unsigned FETCH_WORDS = 2; // prev cache_line_words
     // The number of words the prefetcher may store in its FIFO
     parameter unsigned FETCH_FIFO_WORDS = 8;
+
+    // An empty FIFO passes the committing window straight to the serve registers
+    // (one cycle less after every redirect or fetch gap)
+    parameter bit ENABLE_FIFO_BYPASS = 1;
+
+    // Shorter fetch paths, cycle-identical: the cache row after the fetch address
+    // is formed per next-PC source instead of behind their mux, the BTB looks a
+    // redirect up on its own port, the RAS push value is selected not added, and
+    // with ENABLE_STREAM_ICACHE the length/branch predecode is stored in the I$
+    parameter bit ENABLE_FAST_FETCH = 1;
 
     // ------------------------------------------------------------ Branch prediction
 
@@ -77,6 +94,10 @@ package Parameters;
     // plus tagged tables of increasing history length, all distributed RAM.
     // Needs ENABLE_GSHARE (shared training path); GHR_DEPTH and PHT_BRAM unused
     parameter bit ENABLE_TAGE = 1;
+    // The same predictor with a shorter lookup path (TageFast.sv): training data
+    // is derived at training, and the prediction is the longest match that is not a
+    // new, unproven entry
+    parameter bit ENABLE_FAST_TAGE = 1;
     // Tagged tables, and each one's history length in branches (increasing)
     parameter unsigned TAGE_TABLES = 3;
     parameter int unsigned TAGE_HISTORY [TAGE_TABLES] = '{6, 18, 48};
@@ -137,6 +158,24 @@ package Parameters;
     // D$ store FIFO entries (write-through: every RAM-half store, drained to
     // memory in the background, completely on FENCE/FENCE.I and before refills)
     parameter unsigned STORE_FIFO_DEPTH = 4;
+
+    // Lets the external bus carry several transactions (PipelinedCrossbar.sv)
+    parameter bit ENABLE_PIPELINED_BUS = 1;
+    // Transactions in flight with ENABLE_PIPELINED_BUS (power of two)
+    parameter unsigned MEMORY_OUTSTANDING = 8;
+    // Streaming instruction cache: keeps serving hits while it prefetches the
+    // next line (ICacheStream.sv)
+    parameter bit ENABLE_STREAM_ICACHE = 1;
+    // Prefetches the line after a missed one (needs ENABLE_STREAM_ICACHE)
+    parameter bit ENABLE_ICACHE_PREFETCH = 1;
+    // Stores use the data cache's second RAM port, so a queued store and a load
+    // go in the same cycle (LoadStoreUnitSplit.sv). Off automatically without
+    // ENABLE_CACHES, ENABLE_STREAM_DCACHE, ENABLE_LSU_DIRECT_SEND and one memory lane
+    parameter bit ENABLE_STORE_PORT = 1;
+    // Streaming data cache: missed word first, hits under a refill (DCacheStream.sv)
+    parameter bit ENABLE_STREAM_DCACHE = 1;
+    // Data cache ways, 1 or 2 (needs ENABLE_STREAM_DCACHE)
+    parameter unsigned DCACHE_WAYS = 2;
 
     // ------------------------------------------------------------ Address map
     // RAM in [0, MAX_MEMORY_ADDRESS]; devices where address[31] = 1 (CLINT at

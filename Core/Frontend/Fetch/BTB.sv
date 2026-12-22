@@ -29,12 +29,12 @@ module BTB
     input logic reset,
 
     // Lookup
-    input fetch_pc_t lookup_pc,
-    output logic hit,
-    output fetch_pc_t target,
-    output logic hit_return, // the entry is a return: target comes from the RAS
-    output logic [SLOT_W-1:0] slot, // the entry's taken slot
-    output logic partial,           // slot 0 was a leading partial when learned
+    input fetch_pc_t lookup_pc [2], // independent ports
+    output logic hit [2],
+    output fetch_pc_t target [2],
+    output logic hit_return [2], // the entry is a return: target comes from the RAS
+    output logic [SLOT_W-1:0] slot [2], // the entry's taken slot
+    output logic partial [2],           // slot 0 was a leading partial when learned
 
     // Update at commit
     input logic write,
@@ -72,13 +72,15 @@ module BTB
 
     // Full-key compare: no aliasing, so a hit is wrong only when the path into
     // the window changed its contents' meaning (verification catches that).
-    logic [IDX_W-1:0] lookup_index;
-    assign lookup_index = index_of(lookup_pc);
-    assign hit = valid[lookup_index] && key[lookup_index] == tag_of(lookup_pc);
-    assign target = destination[lookup_index];
-    assign hit_return = is_return[lookup_index];
-    assign slot = taken_slot[lookup_index];
-    assign partial = taken_partial[lookup_index];
+    for (genvar p = 0; p < 2; p++) begin : lookup_port
+        logic [IDX_W-1:0] lookup_index;
+        assign lookup_index = index_of(lookup_pc[p]);
+        assign hit[p] = valid[lookup_index] && key[lookup_index] == tag_of(lookup_pc[p]);
+        assign target[p] = destination[lookup_index];
+        assign hit_return[p] = is_return[lookup_index];
+        assign slot[p] = taken_slot[lookup_index];
+        assign partial[p] = taken_partial[lookup_index];
+    end
 
     logic [IDX_W-1:0] update_index;
     assign update_index = index_of(update_pc);

@@ -33,6 +33,7 @@ module BackendTop
     // Pending and enabled interrupt for Decode to tag onto a valid instruction.
     output Enumerations::TrapType_ interrupt_request,
     output logic [31:0] redirect_pc,
+    output logic [31:0] redirect_row_next, // ENABLE_FAST_FETCH: fetch_row_after(redirect_pc)
     output logic result_trap [TOTAL_LANE_COUNT-1:0],
     // Writeback-time trap: some final-slot instruction traps and every older
     // final-slot instruction has its result. Not stall gated.
@@ -64,6 +65,8 @@ module BackendTop
     output logic [3:0] request_mask,
     output logic [1:0] request_size, // MemorySize_
     input logic request_ready,
+    input logic store_ready, // STORE_PORT_ON: request_store is taken
+    input logic direct_hit,  // STORE_PORT_ON: this cycle's direct send will hit
     input logic response_valid,
     input logic response_miss,
     input logic [31:0] response_data,
@@ -315,7 +318,7 @@ module BackendTop
     // simulator bound the module-level signals.
     logic entry_mret, entry_fence_i;
     Enumerations::TrapType_ entry_type;
-    logic [31:0] entry_pc, trap_target;
+    logic [31:0] entry_pc, trap_target, trap_row_next;
     // The skid's inputs selected at the trap edge, so the serial lane registers
     // trap_target ahead of the skid cycle. The targets are only used after a
     // trap edge, so no trap term: writer_trap && !killed already marks the
@@ -363,7 +366,7 @@ module BackendTop
                 .trap_entry_pc(entry_pc),
                 .trap_edge_mret(edge_mret), .trap_edge_fence_i(edge_fence_i),
                 .trap_edge_interrupt(edge_interrupt), .trap_edge_pc(edge_pc),
-                .trap_target,
+                .trap_target, .trap_row_next,
                 .result_mret(serial_mret), .result_fence_i(serial_fence_i), .fence_hold(serial_fence_hold), .result_trap_type(writer_trap_type[SERIAL_WRITER]),
                 .result_pc(writer_pc[SERIAL_WRITER]),
                 .redirect_taken(redirect), .redirect_age,
@@ -572,10 +575,13 @@ module BackendTop
         redirect_taken = 1'b0;
         redirect_slot = '0;
         redirect_pc = '0;
+        // Each candidate's row is formed ahead of the select (timing).
+        redirect_row_next = '0;
         redirect_ras = '0;
         foreach (redirect_q[i]) begin
             redirect_taken |= redirect_q[i];
             redirect_pc |= {32{redirect_win_q[i]}} & redirect_pc_q[i];
+            redirect_row_next |= {32{redirect_win_q[i]}} & fetch_row_after(redirect_pc_q[i]);
             redirect_ras |= {RAS_RESTORE_W{redirect_win_q[i]}} & redirect_ras_q[i];
             redirect_slot |= {AGE_WIDTH{redirect_win_q[i]}} & redirect_age_q[i];
         end
@@ -583,19 +589,30 @@ module BackendTop
         if (redirect_trap) begin
             redirect_taken = 1'b1;
             redirect_pc = trap_target;
+            redirect_row_next = trap_row_next;
             redirect_ras = '0; // traps do not restore the RAS
         end
     end
     assign redirect_fetch = redirect_taken;
 
     if (MEMORY_LANE_COUNT > 0) begin : memory_bus
-        LoadStoreUnit lsu (
-            .clk, .reset, .advance(!stall), .trap, .cancel_checkin, .pending, .candidate, .early_load, .present, .fault, .age, .address, .data, .mask, .size, .store,
-            .returned, .return_data, .request_valid, .request_direct, .request_store, .request_write_address, .request_direct_address, .response_miss,
-            .request_ready, .request_address, .request_data,
-            .request_mask, .request_size, .request_write, .response_valid, .response_data, .response_ready,
-            .full(lsu_full), .busy(lsu_busy)
-        );
+        if (STORE_PORT_ON) begin : split
+            LoadStoreUnitSplit lsu (
+                .clk, .reset, .advance(!stall), .trap, .cancel_checkin, .pending, .candidate, .early_load, .present, .fault, .age, .address, .data, .mask, .size, .store,
+                .returned, .return_data, .request_valid, .request_direct, .request_store, .store_ready, .direct_hit, .request_write_address, .request_direct_address, .response_miss,
+                .request_ready, .request_address, .request_data,
+                .request_mask, .request_size, .request_write, .response_valid, .response_data, .response_ready,
+                .full(lsu_full), .busy(lsu_busy)
+            );
+        end else begin : single
+            LoadStoreUnit lsu (
+                .clk, .reset, .advance(!stall), .trap, .cancel_checkin, .pending, .candidate, .early_load, .present, .fault, .age, .address, .data, .mask, .size, .store,
+                .returned, .return_data, .request_valid, .request_direct, .request_store, .request_write_address, .request_direct_address, .response_miss,
+                .request_ready, .request_address, .request_data,
+                .request_mask, .request_size, .request_write, .response_valid, .response_data, .response_ready,
+                .full(lsu_full), .busy(lsu_busy)
+            );
+        end
     end else begin : no_memory_bus
         assign request_valid = 0;
         assign request_direct = 0;

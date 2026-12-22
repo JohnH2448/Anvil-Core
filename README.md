@@ -13,7 +13,7 @@ The design is optimized for high frequency implementations, competitive performa
 - BTB + RAS with Early Correction
 - Vendor Agnostic FPGA RTL
 - Newlib-nano Software Compatibility
-- I$/D$ With Single External Memory Bus
+- I$/D$ With Single Pipelined External Memory Bus
 - 9-18 Stage Configurable Pipeline
 - Configurable Execution Resources and Lanes
 - Producer CAM Live Operand Tracking
@@ -30,10 +30,12 @@ Core/                                    # Main RTL Folder
 │  │  │  ├─ ArithmaticUnit.sv            # ALU With Optional Same-Cycle Bypass Copies
 │  │  │  ├─ BranchUnit.sv                # Resolves Branches And Jumps, Raises Redirects
 │  │  │  ├─ Divider.sv                   # Auto-Pipelined Radix-2^N Divider
+│  │  │  ├─ DividerIterative.sv          # One Divide Step Reused, Skips Leading Zeros (Default)
 │  │  │  ├─ IntegerLane.sv               # Unrolled Integer Lane With Forwarding Points
 │  │  │  └─ Multiplier.sv                # Pipelined Carry-Save Partial Wallace Multiplier
 │  │  ├─ Memory/                         # Memory Lanes
 │  │  │  ├─ LoadStoreUnit.sv             # In-Order Request Queue Onto The Data Bus
+│  │  │  ├─ LoadStoreUnitSplit.sv        # Same, With A Separate Store Port (Default)
 │  │  │  └─ MemoryLane.sv                # AGU Lane That Catches LSU Results In Flight
 │  │  └─ Serial/                         # Serial Lane
 │  │     └─ SerialLane.sv                # CSRs, Traps, Interrupts, MRET And Fences
@@ -62,6 +64,7 @@ Core/                                    # Main RTL Folder
 │  │  ├─ RAS.sv                          # Return Address Stack With Snapshot Repair
 │  │  ├─ SystemTrapPredecode.sv          # SYSTEM Encodings And CSR Whitelist
 │  │  ├─ Tage.sv                         # Tagged Geometric-History Direction Predictor
+│  │  ├─ TageFast.sv                     # Same Predictor, Shorter Lookup (Default)
 │  │  ├─ Top.sv                          # Fetch Top Level
 │  │  └─ program.hex                     # Default RAM Image
 │  └─ Top.sv                             # Frontend Top Level, Registered Backend Inputs
@@ -76,7 +79,10 @@ Core/                                    # Main RTL Folder
 │  ├─ CLINT.sv                           # Timer And Software Interrupts (ACLINT)
 │  ├─ Crossbar.sv                        # Routes Data And Fetch To RAM And Devices
 │  ├─ DCache.sv                          # Write-Through Data Cache With Store FIFO
+│  ├─ DCacheStream.sv                    # Two-Way, Critical Word First, Hits Under Refill (Default)
 │  ├─ ICache.sv                          # Read-Only Instruction Cache
+│  ├─ ICacheStream.sv                    # Next-Line Prefetch, Hits Under Prefetch (Default)
+│  ├─ PipelinedCrossbar.sv               # CachedCrossbar With Several Transactions In Flight (Default)
 │  ├─ RAM.sv                             # Banked Dual-Port Instruction/Data RAM
 │  └─ UART.sv                            # 8N1 UART With Programmable Baud
 ├─ SystemTop.sv                          # System Top: Core, RAM Or Caches, CLINT And UART

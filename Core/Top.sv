@@ -9,6 +9,10 @@ module CoreTop
     // One request per cycle, response next cycle; fetch_valid low = not served.
     output logic fetch_request,
     output logic [31:0] fetch_address,
+    // ENABLE_FAST_FETCH: I$ row after fetch_address's, and the I$'s stored
+    // {branch, compressed} per halfword.
+    output logic [31:0] fetch_row_next,
+    input logic [FETCH_WORDS*2-1:0][1:0] fetch_predecode,
     input logic [FETCH_WORDS*32-1:0] fetch_data,
     input logic fetch_valid,
     // I$ miss replay (cached mode; 0 otherwise): registered, one cycle after
@@ -37,6 +41,8 @@ module CoreTop
     output logic [3:0] request_mask,
     output logic [1:0] request_size, // MemorySize_
     input logic request_ready,
+    input logic store_ready,
+    input logic direct_hit,
     input logic response_valid,
     input logic response_miss, // D$: direct send missed (0 without caches)
     input logic [31:0] response_data,
@@ -54,7 +60,7 @@ module CoreTop
     logic stall, redirect_fetch, redirect_taken;
     logic [AGE_WIDTH-1:0] redirect_slot;
     logic redirect_advanced, redirect_trap, redirect_fence;
-    logic [31:0] redirect_pc;
+    logic [31:0] redirect_pc, redirect_row_next;
     // Redirect target above the trimmed fetch PC range (device half, or RAM
     // beyond MAX_MEMORY_ADDRESS). The frontend only sees this fault bit.
     wire redirect_fault = (redirect_pc >> FETCH_PC_WIDTH) != '0;
@@ -69,8 +75,8 @@ module CoreTop
 
     FrontendTop frontend (
         .clk, .reset,
-        .fetch_request, .fetch_address, .fetch_data, .fetch_valid, .fetch_replay, .fetch_replay_pc, .stall,
-        .redirect_fetch, .redirect_taken, .redirect_pc, .redirect_fault, .redirect_slot, .redirect_advanced, .redirect_trap, .redirect_fence, .interrupt_request,
+        .fetch_request, .fetch_address, .fetch_row_next, .fetch_predecode, .fetch_data, .fetch_valid, .fetch_replay, .fetch_replay_pc, .stall,
+        .redirect_fetch, .redirect_taken, .redirect_pc, .redirect_row_next, .redirect_fault, .redirect_slot, .redirect_advanced, .redirect_trap, .redirect_fence, .interrupt_request,
         .train_valid, .train_taken, .train_age, .train_pht, .redirect_ras,
         .decoder_packet, .issuer_packet, .accept_vector, .watch, .slot_rs1, .slot_rs2, .slot_rd
     );
@@ -78,12 +84,12 @@ module CoreTop
     BackendTop backend (
         .clk, .reset, .external_stall(1'b0), .memory_busy, .stall,
         .decoder_packet, .issuer_packet, .accept_vector, .watch, .slot_rs1, .slot_rs2, .slot_rd,
-        .redirect_fetch, .redirect_taken, .redirect_pc, .redirect_slot, .redirect_advanced, .redirect_trap, .redirect_fence, .result_trap(), .trap(),
+        .redirect_fetch, .redirect_taken, .redirect_pc, .redirect_row_next, .redirect_slot, .redirect_advanced, .redirect_trap, .redirect_fence, .result_trap(), .trap(),
         .train_valid, .train_taken, .train_age, .train_pht, .redirect_ras,
         .interrupt, .interrupt_type, .interrupt_request, .time_value, .timer_pending, .software_pending,
         .request_valid, .request_write, .request_direct, .request_store, .request_write_address,
         .request_direct_address, .response_miss, .request_address, .request_data,
-        .request_mask, .request_size, .request_ready, .response_valid,
+        .request_mask, .request_size, .request_ready, .store_ready, .direct_hit, .response_valid,
         .response_data, .response_ready
     );
 endmodule

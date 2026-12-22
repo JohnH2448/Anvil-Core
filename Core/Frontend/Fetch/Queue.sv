@@ -11,12 +11,14 @@ module Queue
 
     // Redirect Inputs
     input logic [31:0] redirect_pc,
+    input logic [31:0] redirect_row_next, // ENABLE_FAST_FETCH: fetch_row_after(redirect_pc)
     // redirect_pc lies outside the trimmed fetch PC range: every fetch until
     // the next redirect is tagged INST_ACCESS_FAULT (sampled with redirect_fetch).
     input logic redirect_fault,
     // RAS top (registered top or forwarded pending push), for return-kind
     // BTB steers. Unused without the RAS.
     input fetch_pc_t ras_top,
+    input logic [31:0] ras_top_row_next, // fetch_row_after(ras_top)
     input logic redirect_fetch, // Registered recovery launch; pulses with redirect_taken.
     input logic redirect_taken, // Registered recovery pulse.
     // FENCE/FENCE.I retire (with its redirect): clears the BTB.
@@ -24,11 +26,14 @@ module Queue
 
     // Memory Request
     output logic [31:0] req_address,
+    output logic [31:0] req_row_next, // ENABLE_FAST_FETCH: next I$ row (address >> ROW_SHIFT) + 1
     output logic req_valid,
     output logic req_ready,
 
     // Memory Response
     input logic [FETCH_WORDS*32-1:0] fetch_data,
+    input logic [FETCH_WORDS*2-1:0][1:0] fetch_predecode,
+    output fetch_pc_t ras_next_pc [FETCH_WORDS*2:0],
     input logic fetch_valid,
     // I$ miss replay (cached mode; 0 otherwise): registered, one cycle after
     // the missed window was served. Refetch fetch_replay_pc.
@@ -147,9 +152,11 @@ module Queue
         end
     endfunction
 
+    localparam bit STORED_PREDECODE = ENABLE_FAST_FETCH && ENABLE_CACHES && ENABLE_STREAM_ICACHE;
     // Fetch Address and Response Tracking
     fetch_pc_t prefetch_pc;
     fetch_pc_t prefetch_pc_next;
+    fetch_pc_t steered_pc_next; // prefetch_pc_next without a redirect or reset
     // prefetch_pc + one window, registered with prefetch_pc (timing: the
     // sequential candidate of prefetch_pc_next is a flop, not an adder ahead
     // of the BTB lookup).
@@ -164,6 +171,13 @@ module Queue
     wire fetch_staging_reg_valid = staging_occupied && !redirect_fetch;
     logic [FETCH_SLOTS-1:0] fetch_branch_reg;
     logic [FETCH_SLOTS-1:0] fetch_c_reg;
+    // Staging window PC + 2*(i+1): the RAS picks a call's return address here.
+    fetch_pc_t fetch_window_end [1:0];
+    always_comb begin
+        for (int unsigned i = 0; i < FETCH_SLOTS - 1; i++) ras_next_pc[i] = fetch_lane_pc[i+1];
+        ras_next_pc[FETCH_SLOTS-1] = fetch_window_end[0];
+        ras_next_pc[FETCH_SLOTS] = fetch_window_end[1];
+    end
 
     // Registered Partial-Instruction Recovery
     logic tail_partial;
@@ -281,6 +295,8 @@ module Queue
 
     // BTB steering state, carried with the window from fetch to prediction.
     localparam int unsigned SLOT_W = $clog2(FETCH_SLOTS);
+    logic fetch_moves;
+    fetch_pc_t moved_pc;
     logic btb_hit, btb_steer, btb_return, btb_partial;
     fetch_pc_t btb_target, steer_target;
     logic [SLOT_W-1:0] btb_slot;
@@ -477,27 +493,46 @@ module Queue
         // register the result, so the steer next cycle (when that address is
         // prefetch_pc) reads flops instead of the table and key compare. A write
         // in the same cycle is seen one lookup later (costs only a prediction).
-        logic lookup_hit;
+        // ENABLE_FAST_FETCH: while the fetch address holds, so do the results
+        // (timing: the arriving window's valid then drives no table address).
+        logic lookup_hit, lookup_hold;
+        assign lookup_hold = ENABLE_FAST_FETCH && !redirect_fetch && !fetch_moves;
+        // ENABLE_FAST_FETCH: port 1 looks up a redirect's target, port 0 every
+        // other source; redirect_fetch then picks the result, not the address.
+        fetch_pc_t redirect_target, port_target [2];
+        logic port_hit [2], port_return [2], port_partial [2], port;
+        logic [SLOT_W-1:0] port_slot [2];
+        assign redirect_target = fetch_pc_t'(redirect_pc);
+        assign port = ENABLE_FAST_FETCH && redirect_fetch;
+        assign lookup_hit = port_hit[port];
+        assign lookup_target = port_target[port];
+        assign lookup_return = port_return[port];
+        assign lookup_slot = port_slot[port];
+        assign lookup_partial = port_partial[port];
         fetch_pc_t lookup_target;
         logic lookup_return, lookup_partial;
         logic [SLOT_W-1:0] lookup_slot;
         always_ff @(posedge clk) begin
-            if (reset || reset_reg) btb_hit <= 1'b0;
-            else btb_hit <= lookup_hit;
-            btb_target <= lookup_target;
-            btb_return <= lookup_return;
-            btb_slot <= lookup_slot;
-            btb_partial <= lookup_partial;
+            // A FENCE.I redirect reads the table in the cycle it is cleared: drop that
+            // hit, its target may be stale (slot verification would trust it).
+            if (reset || reset_reg || redirect_fence) btb_hit <= 1'b0;
+            else if (!lookup_hold) btb_hit <= lookup_hit;
+            if (!lookup_hold) begin
+                btb_target <= lookup_target;
+                btb_return <= lookup_return;
+                btb_slot <= lookup_slot;
+                btb_partial <= lookup_partial;
+            end
         end
         BTB btb (
             .clk(clk),
             .reset(reset || reset_reg),
-            .lookup_pc(prefetch_pc_next),
-            .hit(lookup_hit),
-            .target(lookup_target),
-            .hit_return(lookup_return),
-            .slot(lookup_slot),
-            .partial(lookup_partial),
+            .lookup_pc(ENABLE_FAST_FETCH ? '{moved_pc, redirect_target} : '{prefetch_pc_next, prefetch_pc_next}),
+            .hit(port_hit),
+            .target(port_target),
+            .hit_return(port_return),
+            .slot(port_slot),
+            .partial(port_partial),
             .write(write),
             .invalidate(invalidate),
             .update_pc(prediction_pc),
@@ -578,26 +613,51 @@ module Queue
         (!fetch_staging_reg_valid || stage_transfer) &&
         !(packet_commit && packet_fix) && !redirect_fetch && !replay;
 
+    // ENABLE_FAST_FETCH: the I$ row after the requested one is selected with the
+    // address; each source adds its own one first.
+    localparam int unsigned ROW_SHIFT = FETCH_ROW_SHIFT;
+    logic [31:0] prefetch_row_next, prefetch_seq_row_next, seq_row_carry;
+    assign seq_row_carry = (32'(prefetch_pc_next) % (32'd1 << ROW_SHIFT) + FETCH_WORDS * 4) >> ROW_SHIFT;
+    always_ff @(posedge clk) begin
+        prefetch_row_next <= req_row_next;
+        prefetch_seq_row_next <= req_row_next + seq_row_carry;
+    end
+
+    // The next address when the fetch address moves, whichever source moves it.
+    assign fetch_moves = (packet_commit && packet_fix) || replay || (fetch_valid &&
+        (!fetch_staging_reg_valid || !prediction_stage_valid || packet_commit));
+    assign moved_pc = packet_commit && packet_fix ? prediction_fix_pc :
+        replay ? fetch_pc_t'(fetch_replay_pc) : btb_hit ? steer_target : prefetch_seq;
+
     // Calculates Next Address For Prefetching
     always_comb begin
         logic advance;
         advance = fetch_valid &&
             (!fetch_staging_reg_valid || !prediction_stage_valid || packet_commit);
-        prefetch_pc_next = prefetch_pc;
-        if (reset || reset_reg) begin
-            prefetch_pc_next = fetch_pc_t'(RESET_VECTOR);
-        end else if (redirect_fetch) begin
-            prefetch_pc_next = fetch_pc_t'(redirect_pc);
-        end else if (packet_commit && packet_fix) begin
+        steered_pc_next = prefetch_pc;
+        req_row_next = prefetch_row_next;
+        if (packet_commit && packet_fix) begin
             // Registered in the staging cycle: the taken target, or (BTB steered
             // away wrongly) the sequential window.
-            prefetch_pc_next = prediction_fix_pc;
+            steered_pc_next = prediction_fix_pc;
+            req_row_next = fetch_row_after(32'(prediction_fix_pc));
         end else if (replay) begin
-            prefetch_pc_next = fetch_pc_t'(fetch_replay_pc);
+            steered_pc_next = fetch_pc_t'(fetch_replay_pc);
+            req_row_next = fetch_row_after(32'(fetch_pc_t'(fetch_replay_pc)));
         end else if (advance) begin
             // BTB: the arriving window (prefetch_pc) ends in a taken branch.
-            prefetch_pc_next = btb_hit ? steer_target :
+            steered_pc_next = btb_hit ? steer_target :
                 prefetch_seq;
+            req_row_next = !btb_hit ? prefetch_seq_row_next :
+                ENABLE_RAS && btb_return ? ras_top_row_next : fetch_row_after(32'(btb_target));
+        end
+        prefetch_pc_next = steered_pc_next;
+        if (reset || reset_reg) begin
+            prefetch_pc_next = fetch_pc_t'(RESET_VECTOR);
+            req_row_next = fetch_row_after(32'(fetch_pc_t'(RESET_VECTOR)));
+        end else if (redirect_fetch) begin
+            prefetch_pc_next = fetch_pc_t'(redirect_pc);
+            req_row_next = redirect_row_next;
         end
     end
     // The BTB steered this cycle's request (captured with the window's data).
@@ -636,11 +696,13 @@ module Queue
                 // Predecodes Each Halfword Before Instruction Boundary Resolution
                 for (int unsigned i = 0; i < FETCH_SLOTS; i++) begin
                     fetch_lane_pc[i] <= fetch_pc_t'(32'(response_pc_reg) + i*2);
-                    fetch_c_reg[i] <= fetch_data[i*16 +: 2] != 2'b11;
-                    fetch_branch_reg[i] <= is_branch16(fetch_data[i*16 +: 16]) || (ENABLE_RAS && is_jalr(fetch_data[i*16 +: 16])) ||
+                    fetch_c_reg[i] <= STORED_PREDECODE ? fetch_predecode[i][0] : fetch_data[i*16 +: 2] != 2'b11;
+                    fetch_branch_reg[i] <= STORED_PREDECODE ? fetch_predecode[i][1] : is_branch16(fetch_data[i*16 +: 16]) || (ENABLE_RAS && is_jalr(fetch_data[i*16 +: 16])) ||
                         is_branch32(fetch_data[i*16 +: 16]);
                 end
                 fetch_staging_pc <= response_pc_reg;
+                fetch_window_end[0] <= fetch_pc_t'(32'(response_pc_reg) + FETCH_SLOTS*2);
+                fetch_window_end[1] <= fetch_pc_t'(32'(response_pc_reg) + FETCH_SLOTS*2 + 2);
                 staging_btb_hit <= btb_steer;
                 staging_btb_target <= steer_target;
                 staging_btb_return <= btb_return;
@@ -759,12 +821,26 @@ module Queue
             (packet_lane_taken[lane] ? prediction_result[lane].bp_target_wrapped :
             (fetch_pc_t'(~prediction_payload[lane].bp_pc) <
              (prediction_payload[lane].bp_compressed ? 32'd2 : 32'd4))));
-        InstructionLegality legality (
-            .instruction(prediction_payload[lane].bp_instruction),
-            .is_compressed(prediction_payload[lane].bp_compressed),
-            .system_trap_in(prediction_system_trap[lane]),
-            .trap(prediction_trap[lane])
-        );
+        if (ENABLE_FAST_FETCH && ENABLE_FIFO_BYPASS) begin : staged
+            // Checked in the staging cycle and captured with the instruction: a
+            // bypassed window goes from here to serve in one cycle.
+            TrapType_ staged_trap, trap_q;
+            InstructionLegality legality (
+                .instruction(packet_data[lane]),
+                .is_compressed(packet_c[lane]),
+                .system_trap_in(packet_system_trap[lane]),
+                .trap(staged_trap)
+            );
+            always_ff @(posedge clk) if (stage_transfer) trap_q <= staged_trap;
+            assign prediction_trap[lane] = trap_q;
+        end else begin : captured
+            InstructionLegality legality (
+                .instruction(prediction_payload[lane].bp_instruction),
+                .is_compressed(prediction_payload[lane].bp_compressed),
+                .system_trap_in(prediction_system_trap[lane]),
+                .trap(prediction_trap[lane])
+            );
+        end
     end
 
     // Compacts Kept Prediction Lanes Into FIFO Entries Through First Taken Branch
@@ -818,6 +894,29 @@ module Queue
     assign fifo_full = fifo_occipied_slots == (FIFO_INDEX_W+1)'(FETCH_FIFO_WORDS);
     assign fifo_empty = fifo_occipied_slots == '0;
 
+    // FIFO bypass: with nothing queued, the committing window's kept lanes are
+    // offered to serve directly. They are still written to the FIFO; the head
+    // just advances past the ones taken, so the pointers need no special case.
+    wire bypass_fifo = ENABLE_FIFO_BYPASS && fifo_empty;
+    wire [FIFO_INDEX_W:0] pull_available = bypass_fifo ? push_count : fifo_occipied_slots;
+    logic [SERVE_ENTRY_W-1:0] window_entry [FETCH_SLOTS];
+    logic [SERVE_ENTRY_W-1:0] window_candidate [ISSUE_WIDTH];
+    for (genvar i = 0; i < FETCH_SLOTS; i++) begin : window_entries
+        wire TrapType_ window_trap = prediction_pc_wrapped[i] ? INST_ACCESS_FAULT : prediction_trap[i];
+        wire window_fp = SUPPORT_FLOAT && (prediction_capability[i] inside {CAP_FP_F, CAP_FP_CONVERT});
+        wire window_rs2 = prediction_reads_rs2[i] && (prediction_rs2_float[i] || prediction_rs2[i] != 0);
+        wire [RAS_TARGET_W-1:0] window_ras = ENABLE_RAS ? RAS_TARGET_W'(prediction_result[i].bp_redirect_pc) : '0;
+        assign window_entry[i] = {1'b1, ras_snapshot, window_ras, prediction_pht[i], prediction_payload[i].bp_compressed, packet_lane_taken[i],
+            prediction_payload[i].bp_branch, prediction_payload[i].bp_instruction, prediction_payload[i].bp_pc, window_fp, prediction_immediate_upper_select[i],
+            prediction_rs1[i], prediction_rs2[i], prediction_rd[i], prediction_rs3[i], prediction_rs1_float[i], prediction_rs2_float[i], prediction_rs3_float[i], prediction_rd_float[i], prediction_rs1_used[i], window_rs2, prediction_rd_written[i], prediction_capability[i], window_trap};
+    end
+    always_comb
+        for (int unsigned lane = 0; lane < ISSUE_WIDTH; lane++) begin
+            window_candidate[lane] = '0;
+            for (int unsigned i = lane; i < FETCH_SLOTS; i++)
+                window_candidate[lane] |= window_entry[i] & {SERVE_ENTRY_W{packet_keep[i] && prediction_write_slot[i] == FIFO_INDEX_W'(lane)}};
+        end
+
     for (genvar lane = 0; lane < ISSUE_WIDTH; lane++) begin : serve_lanes
         logic [FIFO_INDEX_W-1:0] read_index;
         assign read_index = fifo_head[FIFO_INDEX_W-1:0] + FIFO_INDEX_W'(lane);
@@ -855,10 +954,11 @@ module Queue
                 keep_count += SERVE_COUNT_W'(serve_valid_reg[lane]);
         end
         // Only entries already in the FIFO can be pulled. Same-edge pushes
-        // become available next cycle, just as with the original serve register.
+        // become available next cycle, just as with the original serve register,
+        // unless the FIFO is empty and ENABLE_FIFO_BYPASS offers them directly.
         assign pull_count =
-            ($unsigned(int'(fifo_occipied_slots)) < (ISSUE_WIDTH - $unsigned(int'(keep_count))))
-            ? SERVE_COUNT_W'(fifo_occipied_slots)
+            ($unsigned(int'(pull_available)) < (ISSUE_WIDTH - $unsigned(int'(keep_count))))
+            ? SERVE_COUNT_W'(pull_available)
             : SERVE_COUNT_W'(ISSUE_WIDTH - $unsigned(int'(keep_count)));
 
         for (genvar lane = 0; lane < ISSUE_WIDTH; lane++) begin : window_lanes
@@ -878,8 +978,8 @@ module Queue
                 end else begin
                     for (int unsigned source = 0; source <= lane; source++) begin
                         if (keep_count == SERVE_COUNT_W'(lane - source) &&
-                            fifo_occipied_slots > (FIFO_INDEX_W+1)'(source))
-                            next_window[lane] = fifo_candidate[source];
+                            pull_available > (FIFO_INDEX_W+1)'(source))
+                            next_window[lane] = bypass_fifo ? window_candidate[source] : fifo_candidate[source];
                     end
                 end
             end

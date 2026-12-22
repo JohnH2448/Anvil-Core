@@ -14,6 +14,10 @@ module FetchTop
     // re-requests the same address.
     output logic fetch_request,
     output logic [31:0] fetch_address,
+    // ENABLE_FAST_FETCH: I$ row after fetch_address's, and the I$'s stored
+    // {branch, compressed} per halfword.
+    output logic [31:0] fetch_row_next,
+    input logic [FETCH_WORDS*2-1:0][1:0] fetch_predecode,
     input logic [FETCH_WORDS*32-1:0] fetch_data,
     input logic fetch_valid,
     // I$ miss replay (cached mode; 0 otherwise): registered, one cycle after
@@ -23,6 +27,7 @@ module FetchTop
 
     // Redirect Inputs
     input logic [31:0] redirect_pc,
+    input logic [31:0] redirect_row_next,
     // redirect_pc lies outside the trimmed fetch PC range: every fetch until
     // the next redirect is tagged INST_ACCESS_FAULT (sampled with redirect_fetch).
     input logic redirect_fault,
@@ -79,6 +84,8 @@ module FetchTop
     logic ras_stage_transfer, ras_prediction_valid;
     logic ras_stage_keep [FETCH_WORDS*2-1:0];
     logic [RAS_SNAP_W-1:0] ras_snapshot;
+    fetch_pc_t ras_next_pc [FETCH_WORDS*2:0]; // staging window PC + 2*(i+1)
+    logic [31:0] ras_top_row_next;
     fetch_pc_t ras_top; // RAS top for return-kind BTB steers
     logic [PHT_INDEX_W-1:0] branch_pht_index [FETCH_WORDS*2-1:0];
     logic [31:0] req_address;
@@ -91,18 +98,23 @@ module FetchTop
         .clk(clk),
         .reset(reset),
         .ras_top(ras_top),
+        .ras_top_row_next,
 
         .redirect_fetch(redirect_fetch),
         .redirect_pc(redirect_pc),
+        .redirect_row_next,
         .redirect_fault(redirect_fault),
         .redirect_taken(redirect_taken),
         .redirect_fence(redirect_fence),
 
         .req_address(req_address),
+        .req_row_next(fetch_row_next),
         .req_valid(req_valid),
         .req_ready(req_ready),
 
         .fetch_data(fetch_data),
+        .fetch_predecode(fetch_predecode),
+        .ras_next_pc,
         .fetch_valid(fetch_valid),
         .fetch_replay(fetch_replay),
         .fetch_replay_pc(fetch_replay_pc),
@@ -146,7 +158,23 @@ module FetchTop
 
     // Direction predictor: GShare, or the static BTFNT per slot. The PHT index
     // is a constant zero without GShare, so its carried bit is removed.
-    if (ENABLE_GSHARE && ENABLE_TAGE) begin : tage_predictor
+    if (ENABLE_GSHARE && ENABLE_TAGE && ENABLE_FAST_TAGE) begin : fast_tage_predictor
+        TageFast tage (
+            .clk(clk),
+            .reset(reset),
+            .branch_input(branch_input),
+            .branch_output(raw_output),
+            .branch_pht_index(branch_pht_index),
+            .request_pc(req_address),
+            .lookup_capture(early_lookup_capture),
+            .partial_capture(early_partial_capture),
+            .use_partial(early_use_partial),
+            .train_valid(train_valid),
+            .train_taken(train_taken),
+            .train_age(train_age),
+            .train_pht(train_pht)
+        );
+    end else if (ENABLE_GSHARE && ENABLE_TAGE) begin : tage_predictor
         Tage tage (
             .clk(clk),
             .reset(reset),
@@ -208,10 +236,13 @@ module FetchTop
             .slot_return(slot_return),
             .top_valid(top_valid),
             .top(top),
+            .top_row_next(ras_top_row_next),
             .commit(ras_commit),
             .stage_transfer(ras_stage_transfer),
             .stage_keep(ras_stage_keep),
             .prediction_valid(ras_prediction_valid),
+            .use_partial(early_use_partial),
+            .next_pc(ras_next_pc),
             .snapshot(ras_snapshot),
             .restore(redirect_ras)
         );
@@ -230,6 +261,7 @@ module FetchTop
         assign branch_output = raw_output;
         assign ras_snapshot = '0;
         assign ras_top = '0;
+        assign ras_top_row_next = '0;
     end
 
 

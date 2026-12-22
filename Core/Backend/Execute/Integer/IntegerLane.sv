@@ -411,8 +411,11 @@ module IntegerLane
             .target(target),
             .taken(taken)
         );
-        assign condition = decoder_payload[1].common.capability == CAP_BRU &&
-            !trap_bit[1] && valid_payload[1];
+        logic branch_q; // stage 1 holds an untrapped branch (timing: from a flop)
+        always_ff @(posedge clk)
+            if (!stall) branch_q <= decoder_payload[0].common.capability == CAP_BRU &&
+                decoder_payload[0].common.trap_type == NONE;
+        assign condition = branch_q && valid_payload[1];
         assign redirect_taken_out = redirect && condition;
         assign redirect_age_out = issuer_payload[1].input_age;
         // A redirect means direction disagreed with prediction. A predicted
@@ -478,23 +481,43 @@ module IntegerLane
     end if (IS_DIV) begin : gen_div
         logic [31:0] result;
         logic valid;
-        Divider divider (
-            .clk(clk),
-            .reset(reset_active || trap_flush), // Resets only unit valid/busy bits.
-            .stall(stall),
-            .flush(stage_2_flush), // In-flight redirect squashing remains lane-owned.
-            .valid_in(valid_payload[1] &&
-                decoder_payload[1].common.capability == CAP_DIV &&
-                !trap_bit[1]),
-            .integer_payload('{source_1: source_1, source_2: source_2,
-                pc: decoder_payload[1].common.pc,
-                rd_valid: decoder_payload[1].common.rd_valid,
-                trap_type: decoder_payload[1].common.trap_type}),
-            .div_payload(decoder_payload[1].div),
-            .iteration_stall(div_iteration_stall),
-            .data(result),
-            .valid_out(valid)
-        );
+        if (ENABLE_ITERATIVE_DIVIDER) begin : iterative
+            DividerIterative divider (
+                .clk(clk),
+                .reset(reset_active || trap_flush), // Resets only unit valid/busy bits.
+                .stall(stall),
+                .flush(stage_2_flush), // In-flight redirect squashing remains lane-owned.
+                .valid_in(valid_payload[1] &&
+                    decoder_payload[1].common.capability == CAP_DIV &&
+                    !trap_bit[1]),
+                .integer_payload('{source_1: source_1, source_2: source_2,
+                    pc: decoder_payload[1].common.pc,
+                    rd_valid: decoder_payload[1].common.rd_valid,
+                    trap_type: decoder_payload[1].common.trap_type}),
+                .div_payload(decoder_payload[1].div),
+                .iteration_stall(div_iteration_stall),
+                .data(result),
+                .valid_out(valid)
+            );
+        end else begin : unrolled
+            Divider divider (
+                .clk(clk),
+                .reset(reset_active || trap_flush), // Resets only unit valid/busy bits.
+                .stall(stall),
+                .flush(stage_2_flush), // In-flight redirect squashing remains lane-owned.
+                .valid_in(valid_payload[1] &&
+                    decoder_payload[1].common.capability == CAP_DIV &&
+                    !trap_bit[1]),
+                .integer_payload('{source_1: source_1, source_2: source_2,
+                    pc: decoder_payload[1].common.pc,
+                    rd_valid: decoder_payload[1].common.rd_valid,
+                    trap_type: decoder_payload[1].common.trap_type}),
+                .div_payload(decoder_payload[1].div),
+                .iteration_stall(div_iteration_stall),
+                .data(result),
+                .valid_out(valid)
+            );
+        end
     end
 
     // Unit results are independent: their natural completion stages can differ.

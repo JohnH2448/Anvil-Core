@@ -7,6 +7,11 @@ package DerivedParameters;
     localparam bit FULL_ADDRESS_SPACE = 1'b0;
     localparam int unsigned FETCH_PC_WIDTH = MEMORY_ADDRESS_BITS > 0 ? MEMORY_ADDRESS_BITS : 1;
     typedef logic [FETCH_PC_WIDTH-1:0] fetch_pc_t;
+    // The I$ bank row after a fetch address's (ENABLE_FAST_FETCH).
+    localparam int unsigned FETCH_ROW_SHIFT = 2 + $clog2(Parameters::FETCH_WORDS + 1);
+    function automatic logic [31:0] fetch_row_after(input logic [31:0] pc);
+        return (32'(fetch_pc_t'(pc)) >> FETCH_ROW_SHIFT) + 32'd1;
+    endfunction
 
     typedef logic [3:0] integer_caps_t [(Parameters::INTEGER_LANE_COUNT > 0 ? Parameters::INTEGER_LANE_COUNT : 1)];
     function automatic integer_caps_t build_integer_caps();
@@ -24,6 +29,10 @@ package DerivedParameters;
         Parameters::ISSUE_WIDTH == 2 && Parameters::INTEGER_LANE_COUNT >= 2 &&
         EFFECTIVE_INTEGER_CAPS[0][0] &&
         EFFECTIVE_INTEGER_CAPS[Parameters::INTEGER_LANE_COUNT >= 2 ? 1 : 0][0];
+
+    // Stores on the data cache's second port: only where every piece exists.
+    localparam bit STORE_PORT_ON = Parameters::ENABLE_STORE_PORT && Parameters::ENABLE_CACHES &&
+        Parameters::ENABLE_STREAM_DCACHE && Parameters::ENABLE_LSU_DIRECT_SEND && Parameters::MEMORY_LANE_COUNT == 1;
 
     typedef logic [2:0] memory_caps_t [(Parameters::MEMORY_LANE_COUNT > 0 ? Parameters::MEMORY_LANE_COUNT : 1)];
     function automatic memory_caps_t build_memory_caps();
@@ -114,7 +123,8 @@ package DerivedParameters;
     // window per FIFO instruction plus the stages around it.
     localparam int unsigned TAGE_POS_W = $clog2(FETCH_SLOTS);
     localparam int unsigned TAGE_WINDOW_W = $clog2(Parameters::FETCH_FIFO_WORDS * 2 + 16);
-    localparam int unsigned TAGE_META_W = TAGE_WINDOW_W + 1 + TAGE_POS_W + Parameters::TAGE_TABLES + 5;
+    localparam int unsigned TAGE_META_W = TAGE_WINDOW_W + 1 + TAGE_POS_W +
+        (Parameters::ENABLE_FAST_TAGE ? 2*Parameters::TAGE_TABLES + 3 : Parameters::TAGE_TABLES + 5);
     localparam int unsigned PHT_INDEX_W = !Parameters::ENABLE_GSHARE ? 1 :
         Parameters::ENABLE_TAGE ? TAGE_META_W : Parameters::GSHARE_GHR_DEPTH;
     // RAS: predicted return target carried from fetch to Decode, and the rs1

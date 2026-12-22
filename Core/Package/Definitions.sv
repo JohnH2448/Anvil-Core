@@ -154,6 +154,17 @@ package Definitions;
     } IssuerPacket_;
 
 
+    // Halfword predecode stored in the I$ (ENABLE_FAST_FETCH): {branch, compressed}
+    // if an instruction starts here. Same marking as Queue's is_branch16/32/is_jalr.
+    function automatic logic [1:0] halfword_predecode(input logic [15:0] h);
+        logic branch;
+        branch = h[6:0] inside {7'b1100011, 7'b1101111} ||
+            (h[1:0] == 2'b01 && h[15:13] inside {3'b101, 3'b001, 3'b110, 3'b111}) ||
+            (Parameters::ENABLE_RAS && (h[6:0] == 7'b1100111 ||
+                (h[1:0] == 2'b10 && h[15:13] == 3'b100 && h[6:2] == 5'd0 && h[11:7] != 5'd0)));
+        return {branch, h[1:0] != 2'b11};
+    endfunction
+
     function automatic logic writes_integer_producer(input DecoderPacket_ packet);
         return packet.common.rd_valid && !packet.common.rd_float && packet.common.rd != 0 &&
             packet.common.capability != Enumerations::CAP_ATOMIC &&

@@ -100,9 +100,11 @@ The table above is from the sweep; the rows below are a separate series with new
 | GShare 18 / 256K | 4.639 | 18,964 | 187.2 | 16,606 | 47 |
 | Tagged 3x512, 2K base | 4.811 | 10,674 | 184.8 | 18,011 | 7 |
 | Tagged 3x256, 2K base | 4.750 | 13,727 | 197.1 | 17,360 | 7 |
-| Tagged 3x256, 2K base, early byte/half forward (current default) | 5.003 | 13,933 | 195.3 | 17,629 | 7 |
+| Tagged 3x256, 2K base, early byte/half forward (default until 2026-12-22) | 5.003 | 13,933 | 195.3 | 17,629 | 7 |
 
-`ENABLE_EARLY_SUBWORD_FORWARD` extends the early word forward to byte and halfword loads, so any D$ hit can feed a waiting instruction in the cycle its response arrives. On Embench-IoT (-O2, Cortex-M4 = 1.00 per MHz) GShare 18 scores 1.283, the tagged 3x256 predictor alone 1.279, and the current default 1.326.
+`ENABLE_EARLY_SUBWORD_FORWARD` extends the early word forward to byte and halfword loads, so any D$ hit can feed a waiting instruction in the cycle its response arrives. On Embench-IoT (-O2, Cortex-M4 = 1.00 per MHz) GShare 18 scores 1.283, the tagged 3x256 predictor alone 1.279, and both together 1.326.
+
+`ENABLE_FAST_TAGE` selects `TageFast.sv`, the same tables with a shorter lookup: provider and alternate are derived when a branch trains, and the prediction is the longest match that is not a new, unproven entry. It costs about 0.1% of CoreMark/MHz against `Tage.sv` and shortens the response cycle.
 
 ### BTB
 | BTB entries | CoreMark/MHz | Mispredicts | Fmax est (MHz) |
@@ -147,6 +149,13 @@ Floating Point Support Under Construction
 Rationale for single lane
 
 ## Cache Design and Crossbar
+The default caches stream over one external bus that may hold several transactions (`ENABLE_PIPELINED_BUS`, up to `MEMORY_OUTSTANDING`). Responses must return in request order. A memory that takes one request at a time still works by holding `mem_req_ready` low.
+
+- **D$ (`DCacheStream.sv`):** write-through, one or two ways. A missed load is answered by the first word back, and hits are served while the rest of the line arrives. A store writes the array only on a hit, so a store miss evicts nothing.
+- **Store port (`LoadStoreUnitSplit.sv`):** stores use the D$ RAM's second port, so a queued store and a direct load go in the same cycle. If both touch the same word, the load is resent.
+- **I$ (`ICacheStream.sv`):** direct-mapped. After a miss the next line is prefetched while hits continue. Valid bits sit in the tag RAM and are cleared by a sweep after reset and FENCE.I.
+
+Each has its own switch, and the simpler `ICache.sv`, `DCache.sv`, `CachedCrossbar.sv` and `LoadStoreUnit.sv` remain for the other setting.
 
 ## Atomic Microcode
 Under Construction
@@ -216,6 +225,9 @@ To handle signedness and RISC-V specific writeback needs, 3 compensation vectors
 
 ## Divider Design
 (needs update, design has now changed)
+
+Since 2026-12-22 the default is `DividerIterative.sv` (`ENABLE_ITERATIVE_DIVIDER`): one digit step reused every cycle, with the leading zero nibbles of the dividend skipped. Only one divide is ever in the iteration region, so the unrolled stages never overlapped work. It needs `DIVIDER_AUTO_PIPE` 1, 2 or 4. The text and table below describe the unrolled `Divider.sv`, used when the switch is off.
+
 The divider implementation, kindly one-shotted by GPT-6 Astra, uses an "auto-pipelined" radix-2^x restorative division algorithm with parallel trial subtraction. Radix, similar to the multiplier, specifies the number of operand bits corresponding to a generated division step. Restorative refers to a section of the algorithm where the new remainder (the main chaining dependency) is calculated. A restoring implementation discards a subtraction result if it is negative, retaining the previous shifted remainder, while a non-restoring implementation retains the negative result and compensates for it by adding the divisor during the next iteration instead of subtracting it. 
 
 The design is "auto-pipelined", referring to its parameterizable pipeline distribution. A top-level parameter at compile time decides where in the overall combinational cycle to inject registers. This serves three purposes: First, it helps in development by allowing for less manual rewriting of RTL while arriving at an optimally timed result. Second, it can be used during compile time depending on the desired configuration to insert more or less stages based on how aggressive the frequency requirements are. For example, a divider in a dual-issue configuration may only need to meet 200 MHz, thus allowing for total pipeline register count and cycle latency to be reduced in comparison to, say, a 260 MHz single-issue configuration. Third, it allows for advanced users to manually adjust the pipelining requirements at compile time to accomplish individual goals, custom requirements, or hardware specific optimizations. Together, these factors make a strong case for auto-pipelining implementations of any module when possible in highly configurable designs. Stage Formula: ``STAGES = ((32 + AUTO_PIPE - 1) / AUTO_PIPE) + 2`` Radix Formula: ``RADIX = 2^AUTO_PIPE``

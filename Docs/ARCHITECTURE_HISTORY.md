@@ -4430,3 +4430,255 @@ No change to Core/. Measured on the scratch copy with the tagged predictor (3x51
 - Findings (model): table count matters most (best one table -2.5%, two -0.6%, three +0.4%, four +0.9%); tag width 7 to 11 changes under 0.1%; base 2048 -> 1024 costs about 0.2%. History lengths form a broad plateau, so round values from it were used rather than the top-ranked set. Choosing histories on half of the programs still gained 0.75% on average on the other half (four tables). The model was 0.2 to 0.4 points optimistic against the RTL.
 - On Embench GShare 18 is ahead of every 256-entry configuration per clock (sglib-combined, qrduino, aha-mont64); the tagged predictor's case at that size is BRAM (7 against 47 tiles), CoreMark and Dhrystone.
 - Suggested: 4x256, base 2048, tag 8, {4,8,16,64}. Not applied.
+
+
+## 2026-12-21 - Embench 1.0 next to 2.0 (simulation only, no RTL change)
+
+- Configuration: Core/ defaults (Tage 3x256, byte/half forward, 16 KB I$, 8 KB D$). sim/bench/run.sh uses a 2.0-line commit; 1.0 (tag embench-1.0) was run with a scratch copy of the script. The default is unchanged.
+- Embench/MHz, all programs PASS:
+
+| Suite | tuned flags | -O2 |
+|---|---|---|
+| 1.0, all 19 | 1.036 | 0.902 |
+| 2.0, all 19 | 1.642 | 1.417 |
+| 1.0, the 15 shared programs | 1.590 | 1.358 |
+| 2.0, the 15 shared programs | 1.730 | 1.471 |
+| 1.0 only: cubic, minver, nbody, st | 0.208 | 0.194 |
+| 2.0 only: depthconv, md5sum, tarfind, xgboost | 1.349 | 1.231 |
+
+- The gap is mostly the four floating-point programs of 1.0, which run in software (SUPPORT_FLOAT = 0).
+- The Embench fork of the NaxRiscv/VexiiRiscv author (SpinalHDL/embench-iot, 22 programs, -O2) gives 0.99 on all 22 and 1.42 on the 18 without those four. Its md5sum cannot pass on RV32 (a 32-bit result compared with a 34-bit constant); its time is counted here. Which programs their published 1.67 and 1.62 include is not stated.
+- Correction (2026-12-22): the toolchain's libgcc and newlib are built for rv32i with -Os (no multilib), so the software floating-point multiplies use a shift-and-add loop instead of the core's multiplier. The four floating-point scores, and therefore the overall 1.0 scores and the 0.99 on 22 programs, are understated by an unmeasured amount. The 15- and 18-program integer figures are affected only where a program calls those libraries.
+
+
+## 2026-12-22 - Late execution experiment: late ALU and late branch (scratch copy, not merged)
+
+- Reason: remove the one-cycle load-use bubble without the EX bypass's live response path (2026-12-21: 174 -> 135 MHz). Core/ is unchanged. The copy is LateExecExperiment/ (git-ignored); parameter ENABLE_LATE_EXECUTION, everything else at the Core/ defaults.
+- Design: an ALU op or branch issued directly behind a load (or behind a late ALU op) no longer waits. It executes in the second execute stage and reads the producer's registered final slot. That slot is one ahead only at EXECUTION_UNROLL = 2, where the load's own final-slot hold also covers a miss; any other unroll is an elaboration $fatal.
+- Files: Issue (late marking, readiness), Decode (per-operand readiness), IntegerLane (second ALU, branch unit shared between both stages), ProducerTable and BackendTop (redirect one group deeper), MemoryLane and SerialLane (squash all of stage 1 on a late redirect).
+- Invariants: (1) a late result reaches consumers only from the final slot, so a consumer one group behind goes late or waits. (2) A branch directly behind a late branch is also late, so branches resolve and train in order. (3) A late branch neither redirects nor trains while the load is pending. (4) Only a plain ALU op may issue younger beside a late branch. A store would already be posted to the LSU, and a wrong-path device load could reach the device. Memory ops in the next group are still in stage 1 at resolution and use the existing squash.
+- Validation: with the parameter off, all 21 benchmark programs have the baseline's scores. With it on, all 21 PASS and 400 random programs (seeds 70001-70400, 2000 instructions) match Spike. The guard was checked at unroll 3. RISCOF was not run. Not synthesized: Fmax and area are unmeasured.
+- Results per MHz:
+
+| | Off | On | Branches only | ALU only |
+|---|---|---|---|---|
+| Embench | 1.642 | 1.655 (+0.80%) | 1.648 (+0.37%) | 1.636 (-0.36%) |
+| CoreMark | 5.003 | 5.009 (+0.12%) | +0.63% | -0.54% |
+| Dhrystone | 1.657 | 1.662 (+0.30%) | +0.31% | -0.58% |
+
+- Largest changes with both on: crc32 +5.7%, qrduino +3.2%, depthconv +2.8%, sglib and slre +2.5%; aha-mont64 -1.5%, md5sum -1.1%, xgboost -0.7%. aha-mont64 has too few late ops to explain its loss directly; not investigated.
+- Why it is small: rule (4) splits many groups (nsichneu: 347 late branches and 324 blocked pairs per 1000 cycles; Dhrystone 153 and 64), late ALU results arrive a cycle later for consumers that cannot go late (addresses, MUL/DIV, stores), and late branches resolve a cycle later on a mispredict. Their separate costs were not measured.
+- The simulation scripts pass -Wno-fatal, which makes Verilator report a generate-level $fatal as a warning only. The scratch scripts add -Werror-USERFATAL; Core's own scripts were not changed.
+
+
+## 2026-12-22 - Late execution, second version: loads and stores pair with a late branch (scratch copy, not merged)
+
+- Corrects invariant (4) of the entry above. A store issued beside a late branch is not on the bus before the branch resolves: on a D$ hit its first possible bus cycle is the resolving cycle, so it can still be stopped. Loads and stores may now issue younger beside a late branch; MUL/DIV, CSR and other branches still may not.
+- Mechanism: while an older branch of its group is unresolved in execute stage 2, the LSU does not send that memory op's queue entry. It is always the youngest entry, so older ones, including the load the branch waits on, keep draining. A redirect retracts the entry through the existing squashed_q path, invalidates the lane's slot, and clears the LSU fault lock if the killed op had faulted in the AGU. The hold comes from flops, so the branch compare does not reach the bus valid or RAM write enables; it costs a correct-path op that was not sent directly one cycle.
+- Device loads are held the same way. A direct send may still read RAM or the D$ on the wrong path, as before, without side effects.
+- Bug found and fixed before any result was taken: the first version held the entry until the group left stage 2. A consumer of the held load stalled the pipeline, so the group never left (deadlock). The hold now ends when the branch resolves. The plain random programs had not been run on that version; a directed load, branch, memory-op mix hung on every program.
+- Validation: 400 directed programs (seeds 80001-80400; 27548 stores and 24472 loads killed while held, 1916 already-completed direct loads, 17683 fault-lock releases) and 300 plain random programs (90001-90300) match Spike. With the parameter off, all 21 benchmark programs are cycle-identical to the baseline; on, all PASS. RISCOF not run. Not synthesized.
+- Results per MHz, native rv32imc, tuned flags:
+
+| | Baseline | First version | Pairing restored |
+|---|---|---|---|
+| Embench | 1.642 | 1.655 (+0.8%) | 1.664 (+1.3%) |
+| CoreMark | 5.003 | 5.009 (+0.1%) | 5.159 (+3.1%) |
+| Dhrystone | 1.657 | 1.662 (+0.3%) | 1.727 (+4.3%) |
+
+- Per program: nsichneu +11.4%, crc32 +5.7%, qrduino and sglib +3.8%, depthconv +2.8%, slre +2.6%, huffbench +1.3%; statemate -2.6%, aha-mont64 -1.5%, md5sum -1.1%, xgboost -0.7%; the rest within 1%. The losses were not investigated.
+- Tradeoff: worth merging only if Fmax drops by less than the gain (1.3% on Embench). Suspect paths: load_format to the branch compare and the redirect, and the second ALU's operand muxes. Unmeasured.
+
+
+## 2026-12-22 - VexiiRiscv head to head (simulation and synthesis, no RTL change)
+
+- Purpose: compare absolute performance (score per MHz x Fmax) instead of published per-MHz scores. VexiiRiscv source 7ccd0f3 (2026-12-16).
+- Simulation: identical rv32im binaries on both cores (this repository's startup code, sim/bench flags), because the Vexii configurations have no C extension. Both external memories answer one cycle after a request. Dual-issue Vexii refills its I$ over 64 bits; Anvil and single-issue Vexii use 32. All programs PASS on all configurations below.
+- Synthesis: same Tcl flow, part xc7a100tcsg324-3, ANVIL_EFFORT=high, routed. Fmax = 1000 / (period - WNS). Vexii's reset is registered and false-pathed. Constraint 6.5 ns for match and maxipc, 5 ns for Anvil. Provenance: session scratch reports, not kept in the repository.
+- Configurations: match = dual issue, late ALUs, BTB/GShare/RAS, 16 KB I$, 8 KB D$, store buffer. maxipc = match with --max-ipc and next-line I$ prefetch.
+
+| | Anvil (Core/ defaults) | Vexii match | Vexii maxipc |
+|---|---|---|---|
+| Fmax (MHz) | 191.4 | 108.5 | 109.9 |
+| LUTs (logic / memory) | 18031 (16896 / 1135) | 6696 (6450 / 246) | 8239 (7952 / 287) |
+| FFs | 8757 | 4542 | 5747 |
+| Occupied slices | 6156 | 2661 | 3170 |
+| BRAM tiles / DSPs | 7 / 0 | 15.5 / 4 | 30 / 4 |
+| Embench/MHz (x Fmax) | 1.567 (300) | 1.919 (208) | 1.956 (215) |
+| CoreMark/MHz (x Fmax) | 4.730 (905) | 4.833 (524) | 4.835 (531) |
+| DMIPS/MHz (x Fmax) | 1.652 (316) | 1.790 (194) | 1.790 (197) |
+
+- Worst paths: Anvil, AGU immediate to D$ fill_count reset, 10 levels, 4.85 ns. match, decode instruction to an operand register, 14 levels, 9.11 ns. maxipc, bypass control to an operand register, 15 levels, 9.03 ns.
+- Reading: Anvil leads on absolute performance, by about 40% on Embench against maxipc. Vexii leads per clock (22% on Embench, matched caches) and on performance per LUT. These two configurations are tuned for IPC, so they do not show Vexii's best Fmax.
+- Other compiler settings, per MHz (Anvil / match): the Vexii author's flags: Embench 1.535 / 1.937, CoreMark 4.692 / 4.907, Dhrystone 1.651 / 1.936. Embench at -O2: 1.341 / 1.606. The author's CoreMark binary on the author's configuration gave 5.17/MHz here (published 5.24).
+
+### Where Vexii's per-clock lead comes from
+
+- One feature removed from match at a time, Embench/MHz (CoreMark/MHz):
+
+| match | no late ALU | radix-2 divider | no store buffer | 128-set BTB | no aligner/dispatch buffers | single issue |
+|---|---|---|---|---|---|---|
+| 1.919 (4.833) | 1.738 (4.367) | 1.894 (4.833) | 1.916 (4.833) | 1.940 (5.025) | 1.784 (4.348) | 1.365 (3.550) |
+
+- Anvil with ENABLE_CACHES = 0 scores 1.863 Embench/MHz (CoreMark 4.920, Dhrystone 1.853) against 1.567 cached; Vexii without caches scores 1.952. The gap shrinks from 22% to 5%, so most of it is Anvil's cost of running from caches (direct-mapped write-through D$ and the refill path are the candidates; not separated). Largest case: xgboost, 0.496 cached and 0.965 uncached.
+- A 512-entry BTB raises Anvil only to 1.574 (CoreMark 4.767).
+
+### Vexii configurations aimed at frequency
+
+- Vexii's documentation (Performance page, 2025-03) lists Artix-7 -3 results with a 400 MHz constraint on a larger part (xc7a200t), all single issue. No dual-issue frequency is published there.
+
+| Documented configuration | Artix-7 | LUTs / FFs | CoreMark/MHz | DMIPS/MHz | CoreMark x Fmax |
+|---|---|---|---|---|---|
+| rv32im, branch prediction | 195 MHz | 2066 / 2438 | 2.99 | 1.45 | 583 |
+| the same, 8 KB + 8 KB caches | 210 MHz | 2721 / 3477 | 2.97 | 1.45 | 624 |
+| cached, late ALU, max IPC | 140 MHz | 3247 / 3755 | 3.41 | 1.74 | 477 |
+
+- Measured here per MHz on the rv32im binaries: documented 8 KB + 8 KB configuration (relaxed branch and BTB, LSU bypass) Embench 1.156, CoreMark 3.061, Dhrystone 1.138. Dual issue with relaxed branch and BTB, no late ALU: 1.628, 4.144, 1.479. The same with late ALUs: 1.772, 4.536, 1.551.
+- Their synthesis at 5 ns is pending; results follow in a separate entry.
+
+
+## 2026-12-22 - Late execution synthesis: 191 to 145 MHz, not worth merging as built
+
+- The pairing version of LateExecExperiment/ against Core/ defaults: same flow, xc7a100tcsg324-3, ANVIL_EFFORT=high, 5 ns, routed, one run each. Core/ is unchanged.
+
+| | Baseline | Late execution |
+|---|---|---|
+| WNS / Fmax | -0.224 ns / 191.4 MHz | -1.898 ns / 145.0 MHz |
+| LUTs / FFs | 18031 / 8757 | 20232 / 9307 |
+| BRAM tiles / DSPs | 7 / 0 | 7 / 0 |
+| Embench x Fmax | 314 | 241 |
+| CoreMark x Fmax | 958 | 748 |
+| Dhrystone x Fmax | 317 | 250 |
+
+- Break-even was 188.9 MHz (Embench) and 185.6 MHz (CoreMark).
+- Two independent path groups fail by about the same amount; fixing one alone gains nothing:
+  1. Final load slot (raw data) -> load_format -> late operand mux -> shared branch-unit mux -> compare -> redirect PC, stage 1 squash, LSU lock (-1.90 to -1.72 ns, about 10 levels, 75% routing).
+  2. Late-branch-beside-memory-op hold -> LSU sendable -> queue head select (-1.84 to -1.77 ns, 8 levels). The previous entry's reasoning that a hold built from flops is cheap was wrong: the hold is decoded from flops in the same cycle and then runs through the queue-head selection.
+- Untried fixes: store the load already formatted (the early-forward path computes that value in the response cycle); register the hold one stage earlier, since it is known at issue; give the late branch its own compare instead of muxing into the stage 1 unit; keep only the late ALU or only late branches.
+- Both builds report 12 undriven read_data0 nets in BackendTop (Synth 8-3848, integer_file instance) and sent_queue used before its declaration in LoadStoreUnit (Synth 8-6901). They predate this change and were not investigated.
+
+
+## 2026-12-22 - VexiiRiscv configurations aimed at frequency: synthesis at 5 ns
+
+- Same flow and part as the head to head entry. Two dual-issue variants with decode, dispatch and register read split, and a 4.5 ns run of the documented configuration, are still running.
+
+| Vexii configuration | Fmax | LUTs / FFs | BRAM / DSP | Embench x Fmax | CoreMark x Fmax |
+|---|---|---|---|---|---|
+| Documented single issue, 8 KB + 8 KB caches | 204.8 (met 5 ns, lower bound) | 2511 / 2321 | 10 / 4 | 237 | 627 |
+| Dual issue, relaxed branch and BTB, no late ALU | 121.6 | 5324 / 3898 | 15.5 / 4 | 198 | 504 |
+| The same with late ALUs | 107.6 | 6819 / 4613 | 15.5 / 4 | 191 | 488 |
+| Anvil, Core/ defaults, same rv32im binaries | 191.4 | 18031 / 8757 | 7 / 0 | 300 | 905 |
+
+
+## 2026-12-22 - VexiiRiscv: remaining runs of the comparison
+
+Completes the previous entry's pending runs. Same part and flow, one run each.
+
+| Vexii configuration | Fmax | LUTs / FFs | BRAM / DSP | Embench x Fmax | CoreMark x Fmax |
+|---|---|---|---|---|---|
+| Documented single issue, constrained at 4.5 ns | 209.2 | 2682 / 2383 | 9 / 4 | 242 | 640 |
+| Dual issue, decode/dispatch/register read split | 117.4 | 6611 / 4841 | 15.5 / 4 | 204 | 521 |
+| The same with a further stage split | 125.6 | 6384 / 5143 | 19.5 / 4 | 214 | 545 |
+
+- Per MHz of the two split variants (Embench / CoreMark / Dhrystone): 1.740 / 4.434 / 1.509 and 1.706 / 4.340 / 1.466.
+- 4.5 ns gained the documented configuration 4 MHz, so 204.8 at 5 ns was close to its limit in this flow. Worst path: SRC1 to an RS1 operand register, 6 levels.
+- Splitting the dual-issue frontend moved its limit from 107.6 to 125.6 MHz at most; the limiting paths are then writeback destination compares into execute operands and the branch predictor's read enable. The best Vexii product measured here stays the documented single issue core.
+
+
+## 2026-12-22 - Overnight performance study (scratch copy, not merged)
+
+Unattended session, asked for as "bring me up as much as you can on benchmarks" on a scratch RTL copy. Everything is in `Overnight/` (git-ignored); `Core/` is unchanged. Each idea has its own parameter in `Overnight/Core/Package/Parameters.sv`, all off by default, and with all of them off the 21 benchmark programs score exactly as `Core/` does.
+
+### What was added
+
+| Parameter | Change | Files |
+|---|---|---|
+| ENABLE_ITERATIVE_DIVIDER | Replaces the deep pipelined divider with an iterating one that skips leading quotient zeros | DividerIterative.sv |
+| ENABLE_PIPELINED_BUS, MEMORY_OUTSTANDING | Memory port accepts a new transaction before the previous response, in order | PipelinedCrossbar.sv |
+| ENABLE_STREAM_DCACHE, DCACHE_WAYS | Two-way D$; a miss is answered by the first word back and hits continue during the rest of the refill | DCacheStream.sv |
+| ENABLE_STORE_PORT | Stores use the D$ RAM's second port, so a store leaves in the same cycle as a direct load and needs no response inside the core | LoadStoreUnitSplit.sv, DCacheStream.sv |
+| ENABLE_FIFO_BYPASS | An empty fetch FIFO passes the committing window straight to the serve registers: one cycle less after a redirect | Queue.sv |
+| ENABLE_STREAM_ICACHE, ICACHE_PREFETCH | Next-line prefetch, hits under a prefetch, valid bits in the tag RAM (swept after reset and FENCE.I) | ICacheStream.sv |
+| ENABLE_FAST_FETCH | Timing only: next I$ row formed per source ahead of the next-PC select, separate BTB port for redirects, BTB result held with the address, length and branch predecode stored in the I$ | Queue, RAS, BTB, ICacheStream, Top files |
+| ENABLE_FAST_TAGE | Timing only: provider and alternate derived at training, flat select, row registers per bank | TageFast.sv |
+| ENABLE_FORMATTED_LOADS | Memory slots hold formatted loads | MemoryLane.sv |
+| ENABLE_LATE_EXECUTION, ENABLE_LATE_BRANCH | An ALU op or branch directly behind a load runs in execute stage 2 | Decode, Issue, IntegerLane, MemoryLane, Backend Top |
+| ENABLE_LATE_PAIR | A dependent ALU op issues with its producer and runs late | same |
+| ENABLE_LATE_MUL | An op directly behind a multiply runs late | same |
+| ENABLE_LATE_BYPASS | Late results bypass to operand select | same |
+| ENABLE_LATE_CHAIN | An ALU op or branch two groups behind a late op runs late too and reads the registered result, so the late bypass feeds only the memory lane | same |
+
+### Correctness invariants
+
+- A late op's operands are flops loaded as it moves into stage 2. If its load has no data yet, the load owns the stall from the final slot and the operand is loaded from the response. Lateness is precomputed in Decode with readiness, for the cycle the packet issues.
+- A branch directly behind a late branch is late too, so branches resolve and train in order. Only an ALU or memory op may issue younger beside a late branch; the LSU holds that memory op off the bus until the branch resolves.
+- A late branch can kill two queued LSU entries in one cycle (its own group's and the next one's). The first version counted one: found by random programs against Spike, fixed with a two-bit count.
+- Store port: a load that reads the word a store writes in the same cycle reports a miss and is resent.
+- Two or more bus transactions can be outstanding, so memory must answer in order. A single-transaction memory still works.
+- I$ line invalidation is written the cycle after a refill starts; the first refill word cannot arrive before that.
+
+### Bug found in Core/ (not fixed there)
+
+With ENABLE_CACHES = 0, FENCE.I followed directly by a window whose taken branch was rewritten in the same slot jumps to the old target. The BTB looks the redirect target up in the cycle it is cleared and registers a hit from the old entry, and slot verification trusts it. A directed program (`Overnight/sim/fence/t.S`) diverges from Spike on `Core/` with caches off. With caches on, the flushed I$ always misses there and the replay repeats the lookup, so the program passes. Fix in the scratch copy: `btb_hit` is also cleared on `redirect_fence` in Queue.sv.
+
+### Scores per MHz
+
+Self-checking builds of the established benchmark set (tuned flags), 1-cycle memory, default cache and predictor sizes (16 KB I$, 8 KB D$, TAGE 3x256, BTB 128) unless stated. Embench 2.0 geomean / CoreMark / Dhrystone. All programs pass their own checks.
+
+| Build | Embench | CoreMark | Dhrystone |
+|---|---|---|---|
+| Core/ defaults | 1.642 | 5.003 | 1.657 |
+| Recommended set (below) | 1.961 | 5.221 | 2.075 |
+| Recommended + late ALU, late branch, chain ("light late") | 1.997 | 5.397 | 2.212 |
+| Recommended + every late option incl. chain | 2.043 | 5.573 | 2.230 |
+| Same with TAGE 4x512 {4,8,16,64} and BTB 512 | 2.093 | 5.739 | 2.265 |
+
+Recommended set: `Overnight/M.txt` = ENABLE_ITERATIVE_DIVIDER, ENABLE_PIPELINED_BUS, ENABLE_STREAM_DCACHE, ENABLE_FIFO_BYPASS, ENABLE_FORMATTED_LOADS, ENABLE_STORE_PORT, ENABLE_FAST_TAGE, ENABLE_STREAM_ICACHE, ICACHE_PREFETCH=1, ENABLE_FAST_FETCH.
+
+With 10-cycle memory: Core/ 0.944 / 3.793 / 0.728, recommended 1.897 / 5.204 / 2.074, all late options 1.969 / 5.549 / 2.228. Core/ handles one memory transaction at a time, so it loses far more.
+
+Effect of removing one feature from the recommended set (Embench / CoreMark / Dhrystone): divider 1.906 / 5.221 / 1.974; store port 1.929 / 5.072 / 1.974; FIFO bypass 1.938 / 5.170 / 2.045; prefetch 1.957 / 5.220 / 2.075. Without the pipelined bus, stream D$ and store port together: 1.699 / 5.048 / 1.749. The memory path is most of the Embench gain. Per program the largest gains over Core/ are xgboost +81%, statemate +61%, ud +56%, tarfind +41%, nettle-aes +36%; crc32, depthconv and aha-mont64 gain 1% or less.
+
+### Synthesis
+
+xc7a100t-3, normal flow at high effort, routed, one run per row. mem_* ports are unconstrained as usual. Products use the per MHz scores above.
+
+| Build | Target | Fmax | LUTs / FFs | Embench x F | CoreMark x F |
+|---|---|---|---|---|---|
+| Core/ defaults | 5.0 | 191.4 | 18031 / 8757 | 314 | 958 |
+| Core/ defaults | 4.7 | 186.6 | 18305 / 8777 | 306 | 934 |
+| Recommended, final RTL | 5.0 | 196.9 | 17027 / 6635 | 386 | 1028 |
+| Recommended, final RTL | 4.7 | 203.4 | 17215 / 6624 | 399 | 1062 |
+| Recommended, before the last switch-off-able edits | 5.0 / 4.7 | 195.2 / 201.9 | 17021 / 6558, 17325 / 6631 | 383 / 396 | 1019 / 1054 |
+| Recommended + TAGE 4x256 {4,8,16,64}, BTB 256 | 4.7 | 190.9 | 18192 / 6974 | 378 | 1022 |
+| Recommended + BTB 512 | 4.7 | 188.4 | 18605 / 7065 | 370 | 989 |
+| Recommended + TAGE 4x512 | 5.0 | 180.1 | 18300 / 6728 | 357 | 967 |
+| Recommended + ENABLE_LOCAL_LOAD_FORMAT | 4.7 | 194.6 | 17453 / 6890 | 382 | 1016 |
+| All late options, first version | 5.0 | 164.2 | 19538 / 7380 | 338 | 914 |
+| All late options, no chain, reworked | 5.0 | 181.3 | 19500 / 7085 | 374 | 1011 |
+| All late options, chain | 5.0 | 184.3 | 19932 / 7168 | 377 | 1027 |
+| All late options, chain | 4.7 | 166.9 | 20098 / 7405 | 341 | 930 |
+| All late options, chain, TAGE 4x256, BTB 256 | 5.0 | 179.2 | 20684 / 7487 | 370 | 1018 |
+| Light late, with / without local load format | 4.7 | 185.0 / 183.6 | 19060 / 7346, 19063 / 7305 | 369 / 367 | 998 / 991 |
+
+- Recommended against Core/, best run of each: Embench x F +27%, CoreMark x F +11%, Dhrystone x F +33% (422 against 317). At the same 5 ns target: +23%, +7%, +29%.
+- Late execution raises the per MHz score in every form and loses more than that in clock. What it adds is structural: a second consumer of the D$ RAM output, a second branch compare feeding the redirect, and the second ALU's result into operand select. Moving the lateness decision into Decode, separate branch units and the chain recovered 164 to 184 MHz. It stays available for a part or a configuration where the clock is limited elsewhere.
+- Larger predictors do not pay either: per MHz they reach 1.978 / 5.354 (4x256, BTB 256), 1.965 / 5.250 (BTB 512) and 1.985 / 5.372 (4x512).
+- TAGE 4x512 costs about 15 MHz for +1.2% Embench and +2.9% CoreMark.
+- The limits of the final build are spread within 0.01-0.02 ns over fetch fix-up, D$ to operands, BTB to I$ address, issue to FIFO head and serial trap state. No single path is left to fix.
+- Differences of 2-3% between single runs are noise.
+
+### What did not help
+
+ENABLE_DIVISOR_SKIP (+0.25% Embench), prefetch policy 2, RAS depth 8, a 16-word fetch FIFO (+0.4% Embench, -0.7% CoreMark), per-consumer load formatting (Vivado retimed the operand registers; slower).
+
+### Validation
+
+- Final RTL, recommended set: RISCOF 92 passed, 0 failed; 580 random programs against Spike (seeds 53000-53079, 60000-60299, 61000-61199; half with random memory latency and back-pressure), no mismatch. Light late: RISCOF 92/0. All late options with chain: RISCOF 92/0 on the version before the last timing-only edits.
+- During the session about 4600 further random programs ran over the feature combinations, including single-way and 256-byte caches, caches off, single-transaction memory, and each feature alone. The only failures were those of the late-branch LSU bug above, before its fix.
+- With every parameter off, all 21 benchmark programs score as the baseline does.
+- Not done: hardware, the Cmod and ZedBoard parameter sets, issue width 1, EXECUTION_UNROLL other than 2, interrupts under random stimulus.
+
+### Next
+
+The largest remaining loss of issue slots on Embench is two memory operations that cannot issue together (7.4% of slots, mostly load + load). That needs a second load port and memory lane, which widens every forwarding mux on the paths that now limit the clock. Not attempted.

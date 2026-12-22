@@ -197,8 +197,14 @@ module MemoryLane
     logic [31:0] bypass_data_2;
     if (ENABLE_BYPASS) begin : gen_bypass_selection
         always_comb begin
-            bypass_data_1 = bypass_data[issuer_payload[0].forward_lane_1];
-            bypass_data_2 = bypass_data[issuer_payload[0].forward_lane_2];
+            // Integer lanes with an ALU only, as in IntegerLane.
+            bypass_data_1 = 'x;
+            bypass_data_2 = 'x;
+            for (int lane = 1; lane <= INTEGER_LANE_COUNT; lane++)
+                if (EFFECTIVE_INTEGER_CAPS[lane-1][0]) begin
+                    if (issuer_payload[0].forward_lane_1 == LANE_WIDTH'(lane)) bypass_data_1 = bypass_data[lane];
+                    if (issuer_payload[0].forward_lane_2 == LANE_WIDTH'(lane)) bypass_data_2 = bypass_data[lane];
+                end
         end
     end else begin : gen_no_bypass_selection
         assign bypass_data_1 = 'x;
@@ -275,11 +281,13 @@ module MemoryLane
     logic agu_fault;
     Slot agu;
     Slot slots [EXECUTION_UNROLL:1];
+    localparam bit FORMATTED = ENABLE_FORMATTED_LOADS && ENABLE_EARLY_WORD_FORWARD && ENABLE_EARLY_SUBWORD_FORWARD;
     // Slots hold the raw response word; loads are formatted (byte shift, sign or
     // zero extension) when a slot is read, from its registered offset, size and
     // sign_extend.
     function automatic logic [31:0] load_format(input Slot slot);
         logic [31:0] shifted;
+        if (FORMATTED) return slot.data;
         shifted = slot.data >> {slot.offset, 3'b000};
         case (slot.size)
             MEM_BYTE: return {{24{slot.sign_extend && shifted[7]}}, shifted[7:0]};
@@ -374,8 +382,9 @@ module MemoryLane
             updated[i] = slots[i];
             if (response_valid && pending && !older_pending[i]) begin
                 updated[i].done = 1'b1;
-                // Raw word: formatting happens at the slot's readers.
-                updated[i].data = response_data;
+                // Raw word, formatted at the slot's readers, or with
+                // ENABLE_FORMATTED_LOADS the early formatter's value.
+                updated[i].data = FORMATTED ? early_data_out : response_data;
             end
         end
         Slot incoming, next_slot;

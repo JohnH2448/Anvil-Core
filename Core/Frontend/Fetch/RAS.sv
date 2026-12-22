@@ -38,6 +38,7 @@ module RAS
     output logic slot_return [FETCH_SLOTS-1:0],
     output logic top_valid,
     output fetch_pc_t top, // registered top, or the forwarded pending push
+    output logic [31:0] top_row_next, // fetch_row_after(top)
 
     // Commit of the prediction register into the FIFO (its event was captured
     // at stage_transfer).
@@ -48,6 +49,10 @@ module RAS
     input logic stage_transfer,
     input logic stage_keep [FETCH_SLOTS-1:0],
     input logic prediction_valid,
+    // ENABLE_FAST_FETCH: PC + 2*(i+1) of the staging window, and whether its
+    // slot 0 completes the previous window's last halfword.
+    input logic use_partial,
+    input fetch_pc_t next_pc [FETCH_SLOTS:0],
 
     // Repair (RAS_REPAIR_ON). snapshot = {pointer, count} before the committing
     // window's update; Queue stores it with the window's instructions. restore
@@ -138,7 +143,8 @@ module RAS
     fetch_pc_t staged_value;
     fetch_pc_t slot_next [FETCH_SLOTS];
     for (genvar i = 0; i < FETCH_SLOTS; i++) begin : staged_sums
-        assign slot_next[i] = fetch_pc_t'(32'(branch_input[i].bp_pc) +
+        if (ENABLE_FAST_FETCH) assign slot_next[i] = branch_input[i].bp_compressed || (i == 0 && use_partial) ? next_pc[i] : next_pc[i+1];
+        else assign slot_next[i] = fetch_pc_t'(32'(branch_input[i].bp_pc) +
             (branch_input[i].bp_compressed ? 32'd2 : 32'd4));
     end
     always_comb begin
@@ -171,6 +177,7 @@ module RAS
     assign pending_push = pending_q && prediction_valid && !frozen;
     assign top_valid = count != '0 || (FORWARD_PUSH && pending_push);
     assign top = (FORWARD_PUSH && pending_push) ? pending_value : top_reg;
+    assign top_row_next = (FORWARD_PUSH && pending_push) ? fetch_row_after(32'(pending_value)) : fetch_row_after(32'(top_reg));
 
     // Repair. The restore is a pointer/count load from registered redirect
     // state. top_reg is reloaded from the stack one cycle later (reload), so
