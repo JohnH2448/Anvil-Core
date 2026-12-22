@@ -1,18 +1,18 @@
 # Anvil-Core: A Highly Configurable RISC-V Softcore Processor
 ## Overview
-Anvil-Core is a RISC-V RV32I[M]C + Zicsr + Zifencei + Zicntr softcore optimized for FPGA platforms. The core supports M-mode execution, a customizable ISA, a newlib-nano software stack, and verification under the RISCOF framework.
+Anvil-Core is a RISC-V RV32I[M]C + Zicsr + Zifencei + Zicntr softcore optimized for high-performance FPGA compute (5.221 CoreMark/MHz, 2.075 DMIPS/MHz and 1.961 Embench-IoT/MHz at ~200 MHz on Artix-7 -3). The core supports M-mode execution, a customizable ISA, a newlib-nano software stack, and verification under the RISCOF framework.
 
-The design is optimized for high frequency implementations, competitive performance, and integration into complex FPGA systems. The core is provided as synthesizable SystemVerilog and is suitable for FPGA compute, architectural research, and custom SoC system integration.
+The design is optimized for high-frequency implementations, competitive performance, and integration into complex FPGA systems. The core is provided as synthesizable SystemVerilog and is suitable for intensive FPGA compute, architectural research, and custom SoC system integration.
 
 ## Feature List
-- Scalar or Superscalar Architecture
-- RISCOF Verified vs Spike
+- Scalar Or Superscalar Architecture
+- RISCOF Verified VS Spike
 - In-Order Global Lockstep Backend
 - M-Mode RV32IMC + Zicsr + Zifencei + Zicntr
-- Optional Tagged Geometric-History (TAGE-Style) Or GShare Branch Predictor
-- BTB + RAS with Early Correction
+- Optional TAGE-Style Or GShare Branch Predictor
+- BTB + RAS With Early Correction
 - Vendor Agnostic FPGA RTL
-- Newlib-nano Software Compatibility
+- Newlib-Nano Software Compatibility
 - I$/D$ With Single Pipelined External Memory Bus
 - 9-18 Stage Configurable Pipeline
 - Configurable Execution Resources and Lanes
@@ -90,7 +90,7 @@ Core/                                    # Main RTL Folder
 ```
 
 ## Performance
-Current Anvil-Core builds score 5.003 CoreMark/MHz and 1.642 Embench/MHz at 195 MHz. The following table details an older performance sweep across several useful configurations. Benchmarks use the compiler string GCC `-O3 -funroll-all-loops -finline-functions -finline-limit=1000 -fno-common -falign-functions=4 -falign-jumps=4 -falign-loops=4` and 10 iterations to facilitate speculation training.
+The fastest cached configuration is the current default (Parameters.sv): 5.221 CoreMark/MHz, 2.075 DMIPS/MHz and 1.961 Embench-IoT/MHz at ~200 MHz on Artix-7 -3 (≈1,060 CoreMark), using 17.2K LUTs and 6.6K FFs. Current scores use GCC 13.2 -O3 -funroll-all-loops -finline-functions -finline-limit=1000 -fno-common -fipa-pta -fno-semantic-interposition for all three benchmarks (CoreMark 10 iterations; Embench-IoT 2.0 with the same flags rather than its reference -O2), simulated with single-cycle memory behind the caches. The table below is an older sweep using the previous flags (-falign-functions=4 -falign-jumps=4 -falign-loops=4 in place of -fipa-pta -fno-semantic-interposition) and is not directly comparable.
 
 | Configuration | Width | Cache (I/D) | PHT Size | CoreMark/MHz | IPC | MHz | CoreMark | LUTs | BRAMs |
 |---|---:|---|---:|---:|---:|---:|---:|---:|---:|
