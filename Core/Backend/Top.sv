@@ -155,6 +155,10 @@ module BackendTop
     wire fence_drain = serial_fence_hold && (lsu_busy || memory_busy);
     logic cancel_checkin;
     logic [31:0] return_data;
+    logic [31:0] early_data; // return_data, or the memory lane's formatted early load
+    if (MEMORY_LANE_COUNT == 0) begin : no_early_data
+        assign early_data = 'x;
+    end
     logic [AGE_WIDTH-1:0] age [M];
     logic [31:0] address [M], data [M];
     logic [3:0] mask [M];
@@ -388,7 +392,7 @@ module BackendTop
                 .clk, .reset, .stall, .iteration_stall_out(iteration_stall[i]),
                 .decoder_packet(decoder_packet[i]), .issuer_packet(issuer_packet[i]), .accept(accept_vector[i]), .recovery_flush(redirect_taken), .trap_flush(trap),
                 .forward_data, .forward_ready, .forward_data_out(forward_data[i]), .forward_ready_out(final_ready),
-                .forward_early, .early_data(return_data),
+                .forward_early, .early_data,
                 .bypass_data, .bypass_data_out(bypass_data[i]),
                 .slice_data_in(slice_data[INTEGER_LANE_COUNT >= 2 ? 1 : i]), .slice_data_out(slice_data[i]),
                 .redirect_taken(redirect), .redirect_age, .redirect_taken_out(redirect[i]),
@@ -432,7 +436,7 @@ module BackendTop
                 .clk, .reset, .stall, .iteration_stall_out(iteration_stall[i]),
                 .decoder_packet(decoder_packet[i]), .issuer_packet(issuer_packet[i]), .accept(accept_vector[i]), .recovery_flush(redirect_taken),
                 .forward_data, .forward_ready, .forward_data_out(forward_data[i]), .forward_ready_out(forward_ready[i]),
-                .forward_early, .early_data(return_data), .forward_early_out(forward_early[i]),
+                .forward_early, .early_data, .forward_early_out(forward_early[i]), .early_data_out(early_data),
                 .bypass_data, .bypass_data_out(bypass_data[i]),
                 .redirect_taken(redirect), .redirect_age, .redirect_taken_out(redirect[i]),
                 .redirect_age_out(redirect_age[i]), .redirect_pc_out(target[i]),
@@ -458,6 +462,7 @@ module BackendTop
                 assign early_load[i-MEMORY_BASE] = 0;
                 assign present[i-MEMORY_BASE] = 0;
                 assign fault[i-MEMORY_BASE] = 0;
+                assign early_data = 'x;
             end
             assign result_trap[i] = 0;
             assign redirect[i] = 0;

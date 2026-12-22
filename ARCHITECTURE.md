@@ -86,6 +86,20 @@ The highest priority condition is reset, given by ``reset_reg`` (registered for 
 | 17 / 128K | 4.479 | 21,199 | 185.4 |
 | 18 / 256K | 4.505 | 19,922 | 184.8 |
 
+### Tagged predictor (`ENABLE_TAGE`)
+`ENABLE_TAGE` replaces the GShare table with a small base table plus tagged tables indexed with increasing lengths of global history (6, 18 and 48 branches by default). The longest history whose tag matches decides the direction. Every table is distributed RAM, so the predictor uses no block RAM. Rows and expected tags are formed beside the fetch request, the tables are read and compared in the response cycle, and the staging cycle sees only a registered direction. Data a whole fetch window shares for training waits in a small window table, so an instruction carries 16 bits.
+
+The table above is from the sweep; the rows below are a separate series with newer compiler flags, a 4 KiB D$ and BTB 128 (10 iterations, one high-effort run each), and are not comparable with it.
+
+| Predictor | CoreMark/MHz | Mispredicts | Fmax est (MHz) | LUTs | BRAMs |
+|---|---|---|---|---|---|
+| GShare 18 / 256K | 4.639 | 18,964 | 187.2 | 16,606 | 47 |
+| Tagged 3x512, 2K base | 4.811 | 10,674 | 184.8 | 18,011 | 7 |
+| Tagged 3x256, 2K base | 4.750 | 13,727 | 197.1 | 17,360 | 7 |
+| Tagged 3x256, 2K base, early byte/half forward (current default) | 5.003 | 13,933 | 195.3 | 17,629 | 7 |
+
+`ENABLE_EARLY_SUBWORD_FORWARD` extends the early word forward to byte and halfword loads, so any D$ hit can feed a waiting instruction in the cycle its response arrives. On Embench-IoT (-O2, Cortex-M4 = 1.00 per MHz) GShare 18 scores 1.283, the tagged 3x256 predictor alone 1.279, and the current default 1.326.
+
 ### BTB
 | BTB entries | CoreMark/MHz | Mispredicts | Fmax est (MHz) |
 |---|---|---|---|

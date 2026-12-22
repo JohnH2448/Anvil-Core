@@ -4211,3 +4211,222 @@ Validation: none. Not linted, simulated or synthesized.
 - Invariant: one definition of the retire-count width, sized for every writer retiring on one edge.
 - Tradeoffs: the minstret counters widen by a bit in configurations where WRITERS exceeds ISSUE_WIDTH; no timing structure change intended.
 - Validation: none (no simulation or synthesis run).
+
+
+## 2026-12-20 - CoreMark flags retuned; CRV harness; verification of the standard cached config
+
+No RTL change. Records a benchmark-flow change, sim-harness fixes and measured verification results.
+
+- CoreMark compiler flags (flow change): a 46-set GCC 13.2 sweep (Prototype 5.2 RTL, current Parameters.sv, 10 iterations, every run CRC PASS) picked
+  -O3 -funroll-all-loops -finline-functions -finline-limit=1000 -fno-common -fipa-pta -fno-semantic-interposition
+  over the previous set (same, with -falign-functions/jumps/loops=4 instead of -fipa-pta -fno-semantic-interposition): 4.639 vs 4.511 CoreMark/MHz (measured). -fipa-pta alone gives 4.624; dropping -falign-*=4 adds 0.015, within code-layout noise. Plain -O3 3.595, -O2 3.519, -Os 2.387. LTO not tested (Software/Makefile does not pass EXTRA_CFLAGS to the link).
+  Applied to coremark.cmd, benchmark.cmd, sim/sweep/run.py (DSE COREMARK_OPT) and as sim/coremark/run.sh's default when OPT_CFLAGS is unset (previously plain -O2). Docs/results.csv rows predate this and used the -falign=4 set, so new DSE CoreMark figures are not directly comparable with them.
+- sim/debugger/DebugTop.sv: register observation updated for the XOR-banked IntegerFile (value = XOR of banks[w].bank[i] over the ISSUE_WIDTH write ports). It still referenced integer_file.register_file and no longer built.
+- sim/debugger/cosim.hpp: the Spike lockstep check now compares only on edges that retire. BackendTop writes a ready final-slot result on every edge it sits in writeback, held or advancing, so a younger result (e.g. lui) can reach the RF while an older iterating divide holds the group; minstret counts only on the advancing edge. Comparing on held edges reported false divergences. Retiring edges bring both models back in step. sim/debugger/README.md updated.
+- New sim/crv (local, gitignored with the rest of sim/), launched by crv.cmd or bash sim/crv/run.sh [first_seed] [count] [instructions] [jobs]: gen.py emits seeded random RV32I(M)C programs (all ALU/shift/M ops with edge operands; byte/half/word loads and stores over a 32 KiB window, 8x the D$, with the base rebased at random and to power-of-two aliases so lines conflict and evict; store followed by an overlapping load; forward branches; counted loops with data-dependent inner branches; jal/jalr call-return; indirect jumps; compressed forms from the assembler). Each program ends by folding the whole data window into a register. main.cpp runs DebugTop headless with the cosim.hpp checker; run.sh picks -march from SUPPORT_MUL/SUPPORT_DIV and keeps failing seeds in build/crv/t/<seed>.
+- Verification of the standard cached config (Parameters.sv at Prototype 5.2: ISSUE_WIDTH 2, EXECUTION_UNROLL 2, 2 integer + 1 memory lane, M on, A/F off, DIVIDER_AUTO_PIPE 2, FETCH_FIFO_WORDS 8, GShare GHR 18 with BRAM PHT and squashed training, RAS 4 with repair, BTB 128, caches on with 16 KiB I$, 4 KiB D$, 8-word lines, store FIFO 4). Measured:
+  - RISCOF (riscv-arch-test 3.9.1, rv32i_m via riscof/run.sh): 92 passed, 0 failed.
+  - CRV cache-stress generator: 2000/2000 seeds of 2000 instructions and 300/300 seeds of 6000 instructions passed (no divergence or timeout). Earlier 1 KiB-window generator: 456/456 passed.
+  - CoreMark with the new flags: CRC PASS, 4.639 CoreMark/MHz.
+- Coverage limits: no traps or exceptions beyond RISCOF's misalignment tests, no CSRs, interrupts, fence/fence.i or self-modifying code; memory is checked only through the final register fold; D$ eviction activity was not measured (DebugTop exposes no perf counters), only implied by the 32 KiB window.
+
+
+## 2026-12-21 - Rejected experiments: late ALU and execute-stage load bypass (scratch copies only)
+
+No change to Core/. Built in git-ignored scratch copies, since deleted at the user's request; this entry is the record.
+
+- Reason: remove the load-use bubble. Two mechanisms were tried:
+  - EX load bypass: an op one issue group behind a load issues without waiting and takes the load data as a live operand in s1. Consumers selectable: non-shift ALU ops and/or conditional branches (not JAL/JALR). Word loads used the live bus response; byte/half loads waited one cycle in s1 for the registered memory slot.
+  - Late ALU: an ALU op one group behind a load executes in the second execute stage instead.
+- Affected stages (scratch only): Dispatch issue/hazard logic, operand select, IntegerLane s1, BackendTop forwarding, redirect and training qualification.
+- Invariants found necessary: bypass flags recomputed on every advancing edge; while any lane of the s1 group waits for load data, no branch of that group may redirect or train (it would compare garbage). One memory lane and no slice bypass assumed.
+- Where the bubble is (baseline, CoreMark, cycles held directly behind a load; full group / slot 1 only): branches 125689 / 28948, non-shift ALU 6482 / 14143, load/store 4023 / 2132, shift 2185 / 39, mul/div 0 / 10845.
+- Measured, CoreMark, 10 iterations, 2026-12-20 flags, standard cached config, timed cycles and CoreMark/MHz. All CRC PASS with equal minstret; with the options off the patched RTL was cycle-identical to Core/:
+
+| Variant | GShare on | CM/MHz | GShare off | CM/MHz |
+|---|---|---|---|---|
+| baseline | 2155593 | 4.639 | 3145868 | 3.179 |
+| late ALU (all loads) | 2154584 | 4.641 | - | - |
+| late ALU + EX bypass (ALU ops) | 2156677 | 4.637 | - | - |
+| EX bypass: ALU, word | 2156284 | 4.638 | 3138924 | 3.186 |
+| EX bypass: branch, word | 2150089 | 4.651 | 3113623 | 3.212 |
+| EX bypass: ALU + branch, word | 2151799 | 4.647 | 3105661 | 3.220 |
+| EX bypass: ALU + branch, all loads | 2057767 | 4.860 | 2999869 | 3.333 |
+| EX bypass: ALU + branch, byte/half | 2074168 | 4.821 | 3045186 | 3.284 |
+| EX bypass: branch, byte/half | 2079824 | 4.808 | 3052332 | 3.276 |
+
+- Measured, Synthesis/Scripts/cpu.tcl unmodified (SystemTop OOC, xc7a100tcsg324-3, 5 ns, reduced effort, Vivado 2025.2), one run per configuration, all fully routed with hold met. Fmax = 1000 / (5 - WNS); CoreMark = Fmax x CoreMark/MHz:
+
+| Configuration | WNS | TNS | Fmax MHz | LUT | FF | CoreMark |
+|---|---|---|---|---|---|---|
+| baseline | -0.739 | -195.8 | 174.2 | 16645 | 8350 | 808 |
+| ALU + branch, byte/half | -1.694 | -1318.8 | 149.4 | 17153 | 8363 | 720 |
+| branch, byte/half | -1.976 | -2725.8 | 143.3 | 17115 | 8352 | 689 |
+| ALU + branch, all loads | -2.421 | -3181.4 | 134.8 | 17093 | 8345 | 655 |
+
+- Critical paths: baseline is redirect_q_reg -> I$ bank address (6 levels). Byte/half variants start at the memory slot's byte offset (load format -> operand -> compare -> redirect -> flush, 10-11 levels). The all-loads variant starts at the D$ RAM output.
+- Decision: rejected. The late ALU gains nothing; every synthesized bypass loses 11-19% overall. The late ALU was not synthesized.
+- Validation: CoreMark CRC and minstret only. No RISCOF or CRV run on these variants.
+
+
+## 2026-12-21 - Issue-slot accounting and idea screening (simulation only, scratch copies)
+
+No change to Core/. Measured on the scratch copy with the tagged predictor (3x512; Core/ still uses GShare), standard cached config, to find logical (per-clock) improvements worth optimizing timing for. All runs pass their own checks with unchanged minstret.
+
+- Share of all issue slots (2 per cycle), CoreMark 2026-12-20 flags 30 iterations / CoreMark -O2 20 iterations / Dhrystone (includes wrong-path issue):
+
+| Slot use | CoreMark | -O2 | Dhrystone |
+|---|---|---|---|
+| issued | 62.7% | 58.4% | 47.6% |
+| global stall, operand wait | 9.3% | 8.9% | 17.6% |
+| oldest waits on operand in Issue | 8.3% | 15.1% | 2.7% |
+| slot 1 same-group dependency | 10.6% | 7.8% | 3.5% |
+| slot 1 lane conflict (mostly two memory ops) | 3.6% | 3.0% | 10.7% |
+| slot 1 waits on operand | 1.6% | 2.6% | 3.0% |
+| redirect recovery | 2.5% | 2.7% | 0.1% |
+| frontend empty, no redirect | 0.8% | 0.7% | 0.6% |
+| other backend stalls (LSU full, memory hold, divide) | 0.4% | 0.1% | 14.2% |
+
+- CoreMark: load -> branch waits in Issue are 6.0% of slots by themselves. Most global operand stalls are byte/half loads, which the word-only early forward does not cover.
+- Early forward extended to byte/half loads (formatted response into the consumer operand flop, the same point as ENABLE_EARLY_WORD_FORWARD). CoreMark/MHz, or Dhrystone cycles:
+
+| Variant | CoreMark | -O2 | Dhrystone |
+|---|---|---|---|
+| word loads only (current) | 4.858 | 3.680 | 798982 |
+| + unsigned byte/half | 4.996 | 3.801 | 750986 |
+| + all byte/half | 5.121 | 3.960 | 750986 |
+| ENABLE_SLICE_BYPASS alone | 4.879 | 3.698 | 796981 |
+| all byte/half + slice bypass | 5.142 | 3.982 | 748985 |
+
+  Not synthesized. It adds the byte select and sign fill to the D$ -> operand flop path. It recovers much of the same loss as the rejected execute-stage byte/half bypass, without putting load data in front of the compare and redirect.
+- Slice bypass: +0.4% here, so same-group ALU dependencies are not worth its frequency cost despite their slot share.
+- Zba/Zbb/Zbs (GCC 13.2, Spike, instructions per CoreMark iteration): 255422 -> 244019 (-4.5%) with the 2026-12-20 flags, 313378 -> 303903 (-3.0%) at -O2; Zbb alone gives most of it (-3.4% / -2.6%). No RTL was written.
+
+
+## 2026-12-21 - Tagged geometric-history predictor merged (Tage.sv, ENABLE_TAGE = 1)
+
+- Reason: user request to find a better direction predictor than the 256K-entry GShare without exotic hardware, and to merge it if RISCOF passes.
+- Files: new Core/Frontend/Fetch/Tage.sv; Core/Frontend/Fetch/Top.sv (instantiates Tage when ENABLE_GSHARE && ENABLE_TAGE); Core/Package/DerivedParameters.sv (PHT_INDEX_W carries Tage's metadata; TAGE_POS_W, TAGE_WINDOW_W, TAGE_META_W); Core/Package/Parameters.sv (ENABLE_TAGE, TAGE_TABLES, TAGE_HISTORY, TAGE_ENTRIES, TAGE_BASE_ENTRIES, TAGE_TAG_WIDTH). The local Cmod/Parameters.sv and Software/doomgeneric/zedboard/Parameters.sv got the same parameters with ENABLE_TAGE = 0, so those builds keep GShare. README.md and ARCHITECTURE.md updated.
+- Structure: 2K x 2-bit base table indexed by PC; three tagged tables of 512 entries (9-bit tags) with global histories of 6, 18 and 48 branches. All distributed RAM, banked by halfword position. The longest matching history provides; a weak, not-useful entry defers to the next match. History is resolved outcomes, as in GShare.
+- Stage boundaries: the request cycle registers rows and expected tags (one XOR on the request address); the response cycle reads the tables, compares and selects into flops; staging sees a registered direction. Training takes two stages.
+- Metadata: rows, tags and useful counts wait in a window table (32 entries at FETCH_FIFO_WORDS = 8). Each instruction carries the window number, wrapped bit, position and its own lookup result: 16 bits, against 18 for GShare 18.
+- Invariants: predictor state is only a hint, so stale, dropped or overwritten training data can cost predictions but not correctness. A slot past the aligned group flips the tag's top bit. One write per table per cycle: the lower lane wins and the other update is dropped.
+- ENABLE_TAGE = 0 is cycle-identical to the previous GShare build (CoreMark, 10 iterations, 2155593 cycles).
+- Measured, standard cached config. CoreMark/MHz (Dhrystone: cycles), then backend redirects:
+
+| Program | GShare 18 | Tagged 3x512 | Tagged 3x256 |
+|---|---|---|---|
+| CoreMark, 2026-12-20 flags, 10 iterations | 4.639, 18964 | 4.811, 10674 | 4.750, 13727 |
+| CoreMark, same flags, 30 iterations | 4.715, 45421 | 4.858, 25585 | 4.796, 34954 |
+| CoreMark -O2, 20 iterations | 3.541, 50397 | 3.680, 24553 | 3.664, 27546 |
+| CoreMark, validation data, 20 iterations | 4.678, 33072 | 4.816, 20217 | 4.744, 27666 |
+| Dhrystone, cycles | 817120, 2063 | 798982, 40 | not run |
+
+- Synthesis, ANVIL_EFFORT=high (SystemTop OOC, xc7a100tcsg324-3, 5 ns, Vivado 2025.2, one run each, fully routed, hold met):
+
+| Design | WNS | TNS | Fmax est | LUT | FF | BRAM tiles |
+|---|---|---|---|---|---|---|
+| GShare 18 | -0.342 | -8.284 | 187.2 MHz | 16606 | 8405 | 47 |
+| Tagged 3x512 | -0.410 | -9.488 | 184.8 MHz | 18011 | 8621 | 7 |
+
+  The tagged design's worst path is its own response-cycle lookup (row flop to registered direction, 9 levels). With one run each, the 2.4 MHz difference cannot be separated from placement variation. Fmax x CoreMark/MHz (10 iterations): 868 -> 889.
+- Rejected on the way:
+  - First RTL version: hashing, table read, select and compare all in the response cycle, a BTFNT XOR in staging, and about 70 metadata bits per instruction. Reduced-effort flow: 147.7 MHz, 20647 LUTs (3x512) and 154.5 MHz, 19869 LUTs (3x256), against 174.2 MHz, 16645 LUTs for GShare 18 in the same flow.
+  - CoreMark/MHz cost of the simplifications (30 iterations): no BTFNT XOR 4.874 -> 4.862; group tag without the flipped bit 4.862 -> 4.839, with it 4.858. Training from the carried counter instead of re-reading it: 4.833 against 4.875.
+  - Bimodal + chooser hybrid on the 256K GShare (simulation model): +2.3% at 10 iterations, +0.9% at 60. Speculative history (model): +1.0% at 10, -0.1% at 60.
+  - Perfect conditional direction (model, 10 iterations): 5.016 CoreMark/MHz.
+- Tradeoffs: 1405 more LUTs for 40 fewer BRAM tiles. The history lengths were tuned on CoreMark with the 2026-12-20 flags only.
+- Tool note: Verilator 5.020 gave wrong predictions when the metadata was a packed struct with nested packed arrays; the same logic with plain vectors works. Not reduced to a small case.
+- sim/dse (local) does not override ENABLE_TAGE, so its GShare sweeps would now measure the tagged predictor. Not changed.
+- Validation: RISCOF (riscv-arch-test 3.9.1, rv32i_m) 92 passed, 0 failed. Random programs against Spike: 300/300 seeds of 2000 instructions. The benchmarks above pass their own checks with unchanged minstret. All run on a scratch copy whose RTL is identical to the merged files; the merged tree itself was only linted (Core, Cmod and ZedBoard parameters). Not run on a board.
+- Added later the same day, TAGE_ENTRIES = 256 in the same high-effort flow (one run, fully routed, hold met): WNS -0.073, TNS -0.585, 197.1 MHz estimated, 17360 LUTs, 8620 FFs, 7 BRAM tiles. Fmax x CoreMark/MHz (10 iterations): 936, against 889 for 3x512 and 868 for GShare 18. TAGE_ENTRIES stays 512 in Core/Package/Parameters.sv; not changed on one run.
+- Also GSHARE_GHR_DEPTH = 16 with ENABLE_TAGE = 0, same high-effort flow (one run, fully routed, hold met): WNS -0.196, TNS -3.187, 192.5 MHz estimated, 16534 LUTs, 8374 FFs, 19 BRAM tiles. CoreMark was not run on this exact build.
+
+
+## 2026-12-21 - Embench-IoT baseline (simulation only)
+
+- Embench-IoT commit 09c2ed8, 19 speed programs, on the RTL and parameters before the tagged-predictor merge (HEAD e220950: GShare 18, 16 KiB I$, 4 KiB D$). One run (deterministic simulation), all programs pass their own checks. WARMUP_HEAT = 1, scale factor 1, GCC 13.2 rv32imc, newlib-nano, 64 KB RAM, mcycle around the timed section.
+- Embench speed score per MHz (geometric mean, Cortex-M4 reference = 1.00): 1.28 with -O2 (the flags of the reference), 1.55 with the 2026-12-20 CoreMark flags. Lowest: xgboost 0.47 / 0.46, nettle-aes 0.77 / 0.82. Highest: nsichneu 1.92 at -O2, wikisort 2.91 with the CoreMark flags. Causes not investigated.
+- No RTL change.
+
+
+## 2026-12-21 - Experiment: early byte/half load forward (scratch copy, not merged)
+
+- Reason: user request, after the simulation-only upper bound above. Real RTL behind ENABLE_EARLY_SUBWORD_FORWARD (needs ENABLE_EARLY_WORD_FORWARD) in a scratch copy, on top of the tagged predictor. Core/ is unchanged.
+- Change: MemoryLane.sv raises forward_early_out for every load size and drives early_data_out, the response byte-selected and sign-filled for the oldest pending slot (selects come from flops only). Backend/Top.sv feeds it to the consumers' existing last operand-mux level in place of the raw word.
+- CoreMark/MHz (Dhrystone: cycles), forward off -> on:
+
+| Program | Tagged 3x512 | Tagged 3x256 |
+|---|---|---|
+| CoreMark, 2026-12-20 flags, 10 iterations | 4.811 -> 5.065 | 4.750 -> 5.003 |
+| CoreMark, same flags, 30 iterations | 4.858 -> 5.121 | 4.796 -> 5.061 |
+| CoreMark -O2, 20 iterations | 3.680 -> 3.960 | 3.664 -> 3.936 |
+| CoreMark, validation data, 20 iterations | 4.816 -> 5.085 | 4.744 -> 5.007 |
+| Dhrystone, cycles | 798982 -> 750986 | not run -> 750986 |
+
+- Synthesis, same high-effort flow as the predictor entry (one run each, fully routed, hold met):
+
+| Design | WNS | TNS | Fmax est | LUT | FF | Fmax x CoreMark/MHz (10 iterations) |
+|---|---|---|---|---|---|---|
+| 3x512, forward off | -0.410 | -9.488 | 184.8 MHz | 18011 | 8621 | 889 |
+| 3x512, forward on | -0.360 | -20.997 | 186.6 MHz | 18171 | 8647 | 945 |
+| 3x256, forward off | -0.073 | -0.585 | 197.1 MHz | 17360 | 8620 | 936 |
+| 3x256, forward on | -0.120 | -4.757 | 195.3 MHz | 17629 | 8612 | 977 |
+
+  GShare 18 in the same flow: 868. TNS rises in both pairs; the most common worst paths with the forward on are memory-lane source_1 -> D$ miss_line enable, not the early data itself.
+- Validation (3x512, forward on): RISCOF 92 passed, 0 failed; random programs against Spike 500/500 seeds of 2000 instructions. 3x256 with the forward: benchmarks only.
+
+
+## 2026-12-21 - One benchmark script (sim/bench/run.sh)
+
+- sim/bench/run.sh (benchmark.cmd) now runs Dhrystone, CoreMark and Embench-IoT on one model and is the standard way to report scores. The CoreMark flags of 2026-12-20 are its default for Dhrystone and CoreMark; Embench uses -O2. Embench is cloned to ~/anvil-embench at commit 09c2ed8. PARAMETERS selects another Parameters.sv. New sim/bench/embench.c. sim/ is local (git-ignored).
+- Validation: with the pre-merge parameters it reproduces CoreMark 4.639 (2155593 cycles) and Embench 1.283 per MHz. Dhrystone 1.511 DMIPS/MHz (these flags).
+- The simulated main memory behind the caches answers one cycle after acceptance, so miss-heavy programs would score lower with slower memory. In the -O2 Embench baseline xgboost has an 85.7% and nettle-aes an 87.2% D$ load hit rate (4 KiB D$), which explains their low scores.
+
+
+## 2026-12-21 - Embench-IoT on the merged predictor: no per-clock gain
+
+- Configuration: Core/ with TAGE_ENTRIES = 256 (Core/Package/Parameters.sv now holds 256, changed after the merge). RISCOF and the random programs were run at 512, not at 256.
+- sim/bench/run.sh, GShare 18 -> tagged 3x256: Embench 1.283 -> 1.279 per MHz (-0.3%); CoreMark 4.639 -> 4.750 (+2.4%); Dhrystone 1.511 -> 1.544 DMIPS/MHz (+2.2%).
+- Cycles, largest changes: sglib-combined +6.5%, xgboost +2.1%, aha-mont64 +1.8%, qrduino +1.5%, huffbench +1.3%; md5sum -2.1%, ud -1.8%, slre -1.7%.
+- Conclusion: the CoreMark and Dhrystone gains do not carry over to Embench at this size. The histories were tuned on CoreMark. 3x512 and the early byte/half forward have not been run on Embench. The BRAM saving (47 -> 7 tiles) does not depend on the benchmark.
+
+
+## 2026-12-21 - Early byte/half load forward merged; default is tagged 3x256 with the forward
+
+- Reason: user request, after the experiment above.
+- Files: Core/Backend/Execute/Memory/MemoryLane.sv (forward_early_out for all load sizes, new early_data_out), Core/Backend/Top.sv (consumers take early_data instead of return_data), Core/Package/Parameters.sv (ENABLE_EARLY_SUBWORD_FORWARD = 1; TAGE_ENTRIES = 256). The caches stay on (16 KiB I$, 4 KiB D$). The local Cmod/Parameters.sv and Software/doomgeneric/zedboard/Parameters.sv got the parameter set to 0, so those builds are unchanged. ARCHITECTURE.md updated.
+- Current behavior: a load of any size is ready to its consumers in the cycle its response arrives. early_data_out equals load_format of the slot that latches the response. The forwarded value still enters at the last operand-mux level, for integer and memory lanes. With the parameter at 0 only word loads forward early, raw, as before.
+- Invariants: responses are ordered, so the response always belongs to the oldest pending slot, which supplies offset, size and sign; at most one forward point is early per cycle. The selects come from flops only.
+- Tradeoff: byte select and sign fill (one to two LUT levels) on the D$ response -> operand path. Synthesis of identical RTL and parameters (scratch copy, one high-effort run): 195.3 MHz estimated, 17629 LUTs, 8612 FFs, 7 BRAM tiles, against 187.2 MHz, 16606 LUTs, 47 tiles for GShare 18. The merged tree itself was not synthesized again.
+- Measured with sim/bench/run.sh, per MHz:
+
+| Benchmark | GShare 18 | Tagged 3x256 | Tagged 3x256 + byte/half forward |
+|---|---|---|---|
+| CoreMark (10 iterations) | 4.639 | 4.750 | 5.003 |
+| Dhrystone (DMIPS) | 1.511 | 1.544 | 1.657 |
+| Embench-IoT (-O2) | 1.283 | 1.279 | 1.326 |
+
+  Embench against GShare 18: sglib-combined takes 4.8% more cycles, aha-mont64 1.8% more; every other program is level or faster. The forward by itself slows none of the 19.
+- Validation on the merged Core/ (default parameters): RISCOF 92 passed, 0 failed; random programs against Spike 300/300 seeds of 2000 instructions; all 21 benchmark programs pass their own checks. The Cmod and ZedBoard parameter sets were only linted. Not run on a board.
+- Changed later the same day: sim/bench/run.sh now builds Embench with the same flags as CoreMark and Dhrystone (OPT_CFLAGS, default the 2026-12-20 set). EMBENCH_CFLAGS=-O2 restores the reference flags. The Embench scores above are -O2 and are not comparable with scores from the new default. Not yet run with the new default.
+
+
+## 2026-12-21 - Tagged predictor parameter sweep (simulation only, no RTL change)
+
+- Configuration: Core/ defaults with DCACHE_BYTES = 8192, all benchmarks with the 2026-12-20 flags (sim/bench/run.sh). Only TAGE_* varied (at most 512 entries per tagged table, base table at most 2048). Nothing was synthesized.
+- Method: the branch stream of all 21 benchmark programs was recorded once from the RTL (7.15 M branches) and replayed through a software model of Tage.sv. For the recorded configuration its mispredict counts equal the RTL's on all 21 programs. About 2700 configurations were ranked with an assumed 8.5 cycles per mispredict, equal weight per program; five were then run on the RTL (scratch builds, all programs PASS).
+- RTL results. "All" is the geometric mean over the 21 programs against the current default:
+
+| Configuration (entries, base, tag, histories) | Embench/MHz | CoreMark/MHz | DMIPS/MHz | All | Table bits |
+|---|---|---|---|---|---|
+| 3x256, 2048, 9, {6,18,48} (current) | 1.642 | 5.003 | 1.657 | - | 15616 |
+| 3x256, 2048, 9, {5,10,64} | 1.645 | 5.067 | 1.657 | +0.22% | 15616 |
+| 4x256, 1024, 7, {4,8,16,64} | 1.646 | 5.067 | 1.657 | +0.27% | 15360 |
+| 4x256, 2048, 8, {4,8,16,64} | 1.652 | 5.088 | 1.657 | +0.65% | 18432 |
+| 4x512, 2048, 8, {4,8,16,64} | 1.662 | 5.123 | 1.638 | +1.17% | 32768 |
+| GShare 18 (ENABLE_TAGE = 0) | 1.657 | 4.885 | 1.619 | +0.61% | 524288 (BRAM) |
+
+- Findings (model): table count matters most (best one table -2.5%, two -0.6%, three +0.4%, four +0.9%); tag width 7 to 11 changes under 0.1%; base 2048 -> 1024 costs about 0.2%. History lengths form a broad plateau, so round values from it were used rather than the top-ranked set. Choosing histories on half of the programs still gained 0.75% on average on the other half (four tables). The model was 0.2 to 0.4 points optimistic against the RTL.
+- On Embench GShare 18 is ahead of every 256-entry configuration per clock (sglib-combined, qrduino, aha-mont64); the tagged predictor's case at that size is BRAM (7 against 47 tiles), CoreMark and Dhrystone.
+- Suggested: 4x256, base 2048, tag 8, {4,8,16,64}. Not applied.

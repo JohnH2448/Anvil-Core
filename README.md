@@ -9,7 +9,7 @@ The design is optimized for high frequency implementations, competitive performa
 - RISCOF Verified vs Spike
 - In-Order Global Lockstep Backend
 - M-Mode RV32IMC + Zicsr + Zifencei + Zicntr
-- Optional GShare Branch Predictor
+- Optional Tagged Geometric-History (TAGE-Style) Or GShare Branch Predictor
 - BTB + RAS with Early Correction
 - Vendor Agnostic FPGA RTL
 - Newlib-nano Software Compatibility
@@ -61,6 +61,7 @@ Core/                                    # Main RTL Folder
 │  │  ├─ Queue.sv                        # Fetch Staging, Prediction And Instruction FIFO
 │  │  ├─ RAS.sv                          # Return Address Stack With Snapshot Repair
 │  │  ├─ SystemTrapPredecode.sv          # SYSTEM Encodings And CSR Whitelist
+│  │  ├─ Tage.sv                         # Tagged Geometric-History Direction Predictor
 │  │  ├─ Top.sv                          # Fetch Top Level
 │  │  └─ program.hex                     # Default RAM Image
 │  └─ Top.sv                             # Frontend Top Level, Registered Backend Inputs

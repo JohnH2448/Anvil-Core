@@ -110,7 +110,13 @@ package DerivedParameters;
     // constant-zero bit when GShare is off (synthesis removes it).
     // GShare PHT entries: one per history pattern (no separate depth parameter).
     localparam int unsigned GSHARE_PHT_DEPTH = 1 << Parameters::GSHARE_GHR_DEPTH;
-    localparam int unsigned PHT_INDEX_W = Parameters::ENABLE_GSHARE ? Parameters::GSHARE_GHR_DEPTH : 1;
+    // Tage: the same field carries Tage.sv's META. Its window table covers one
+    // window per FIFO instruction plus the stages around it.
+    localparam int unsigned TAGE_POS_W = $clog2(FETCH_SLOTS);
+    localparam int unsigned TAGE_WINDOW_W = $clog2(Parameters::FETCH_FIFO_WORDS * 2 + 16);
+    localparam int unsigned TAGE_META_W = TAGE_WINDOW_W + 1 + TAGE_POS_W + Parameters::TAGE_TABLES + 5;
+    localparam int unsigned PHT_INDEX_W = !Parameters::ENABLE_GSHARE ? 1 :
+        Parameters::ENABLE_TAGE ? TAGE_META_W : Parameters::GSHARE_GHR_DEPTH;
     // RAS: predicted return target carried from fetch to Decode, and the rs1
     // value Decode derives from it for the BRU check. One constant bit when off.
     localparam int unsigned RAS_TARGET_W = Parameters::ENABLE_RAS ? FETCH_PC_WIDTH : 1;

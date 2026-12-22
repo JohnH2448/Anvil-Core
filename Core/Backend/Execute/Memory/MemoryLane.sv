@@ -32,7 +32,8 @@ module MemoryLane
     // Forwarding Outputs
     output logic [31:0] forward_data_out [EXECUTION_UNROLL:0],
     output logic forward_ready_out [EXECUTION_UNROLL:0],
-    output logic forward_early_out [EXECUTION_UNROLL:0], // early word on response_data
+    output logic forward_early_out [EXECUTION_UNROLL:0], // early load data on early_data_out
+    output logic [31:0] early_data_out, // response_data, formatted with ENABLE_EARLY_SUBWORD_FORWARD
 
     // Bypass Inputs
     input logic [31:0] bypass_data [TOTAL_LANE_COUNT-1:0],
@@ -410,7 +411,8 @@ module MemoryLane
         // same path. With ENABLE_EARLY_WORD_FORWARD, a word load (offset 0,
         // no formatting) is also ready the cycle its response arrives, one
         // cycle before its slot: forward_early_out flags it, and consumers take
-        // the raw bus word (early_data) at their last operand mux level. A
+        // early_data at their last operand mux level: the raw bus word, or with
+        // ENABLE_EARLY_SUBWORD_FORWARD any load's formatted value (below). A
         // faulting load is done from the AGU, so it is never pending here.
         assign forward_data_out[i] = load_format(slots[i]);
         if (ENABLE_EARLY_WORD_FORWARD) begin : early_forward
@@ -418,13 +420,43 @@ module MemoryLane
             // (stores are done from the AGU), and only a consumer of this
             // slot's rd ever selects it, so a load without rd is don't-care.
             wire early_word = response_valid && pending && !older_pending[i] &&
-                slots[i].size == MEM_WORD;
+                (ENABLE_EARLY_SUBWORD_FORWARD || slots[i].size == MEM_WORD);
             assign forward_early_out[i] = early_word;
             assign forward_ready_out[i] = slots[i].ready || early_word;
         end else begin : slot_forward
             assign forward_early_out[i] = 1'b0;
             assign forward_ready_out[i] = slots[i].ready;
         end
+    end
+
+    // Early data. The response belongs to the oldest pending slot; its offset,
+    // size and sign are flops, so every select here is settled before the data
+    // arrives. Same value as load_format of the slot that latches it.
+    if (ENABLE_EARLY_WORD_FORWARD && ENABLE_EARLY_SUBWORD_FORWARD) begin : early_format
+        logic [1:0] low_byte, sign_byte;
+        logic word, half, fill, sign;
+        always_comb begin
+            low_byte = 'x;
+            sign_byte = 'x;
+            word = 1'bx;
+            half = 1'bx;
+            fill = 1'bx;
+            for (int unsigned i = 1; i <= EXECUTION_UNROLL; i++)
+                if (slots[i].valid && !slots[i].done) begin // last match = oldest
+                    low_byte = slots[i].offset;
+                    word = slots[i].size == MEM_WORD;
+                    half = slots[i].size == MEM_HALF;
+                    sign_byte = {slots[i].offset[1], slots[i].offset[0] || half};
+                    fill = slots[i].sign_extend && !word;
+                end
+            sign = response_data[{sign_byte, 3'b111}];
+            early_data_out[7:0] = response_data[{low_byte, 3'b000} +: 8];
+            early_data_out[15:8] = word || half ?
+                (low_byte[1] ? response_data[31:24] : response_data[15:8]) : {8{fill && sign}};
+            early_data_out[31:16] = word ? response_data[31:16] : {16{fill && sign}};
+        end
+    end else begin : early_raw
+        assign early_data_out = response_data;
     end
 
     Slot last;

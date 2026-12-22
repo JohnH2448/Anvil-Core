@@ -146,7 +146,23 @@ module FetchTop
 
     // Direction predictor: GShare, or the static BTFNT per slot. The PHT index
     // is a constant zero without GShare, so its carried bit is removed.
-    if (ENABLE_GSHARE) begin : gshare_predictor
+    if (ENABLE_GSHARE && ENABLE_TAGE) begin : tage_predictor
+        Tage tage (
+            .clk(clk),
+            .reset(reset),
+            .branch_input(branch_input),
+            .branch_output(raw_output),
+            .branch_pht_index(branch_pht_index),
+            .request_pc(req_address),
+            .lookup_capture(early_lookup_capture),
+            .partial_capture(early_partial_capture),
+            .use_partial(early_use_partial),
+            .train_valid(train_valid),
+            .train_taken(train_taken),
+            .train_age(train_age),
+            .train_pht(train_pht)
+        );
+    end else if (ENABLE_GSHARE) begin : gshare_predictor
         GShare gshare (
             .clk(clk),
             .reset(reset),

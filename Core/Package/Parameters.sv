@@ -73,6 +73,19 @@ package Parameters;
     // Enables GShare training on branches squashed by an older redirect
     parameter bit ENABLE_SQUASHED_TRAINING = 1; // 1 is better here trust
 
+    // Replaces GShare's table with the tagged predictor (Tage.sv): a base table
+    // plus tagged tables of increasing history length, all distributed RAM.
+    // Needs ENABLE_GSHARE (shared training path); GHR_DEPTH and PHT_BRAM unused
+    parameter bit ENABLE_TAGE = 1;
+    // Tagged tables, and each one's history length in branches (increasing)
+    parameter unsigned TAGE_TABLES = 3;
+    parameter int unsigned TAGE_HISTORY [TAGE_TABLES] = '{6, 18, 48};
+    // Entries per tagged table and in the base table (powers of two)
+    parameter unsigned TAGE_ENTRIES = 256;
+    parameter unsigned TAGE_BASE_ENTRIES = 2048;
+    // Tag bits per tagged entry
+    parameter unsigned TAGE_TAG_WIDTH = 9;
+
     // Enables the return address stack: predicts JALR/C.JR returns at fetch
     parameter bit ENABLE_RAS = 1;
     // RAS entry count (power of two >= 2)
@@ -98,6 +111,10 @@ package Parameters;
     // Puts BRAM/device read data -> crossbar mux -> consumer operand mux on
     // one path. Critical Path!
     parameter bit ENABLE_EARLY_WORD_FORWARD = 1; // 3.059 -> 2.84 CoreMark
+    // Extends the early word forward to byte/half loads: the raw response is
+    // byte-selected and sign-filled ahead of the consumer operand mux (one to two
+    // LUT levels more on that path). Critical Path! (needs ENABLE_EARLY_WORD_FORWARD)
+    parameter bit ENABLE_EARLY_SUBWORD_FORWARD = 1;
 
     // ------------------------------------------------------------ Caches
     // Memory mode:
@@ -114,7 +131,7 @@ package Parameters;
     // Instruction cache capacity in bytes (power of two)
     parameter unsigned ICACHE_BYTES = 16384;
     // Data cache capacity in bytes (power of two)
-    parameter unsigned DCACHE_BYTES = 4096;
+    parameter unsigned DCACHE_BYTES = 8192;
     // Line size in words for both caches (power of two, >= FETCH_WORDS + 1)
     parameter unsigned CACHE_LINE_WORDS = 8;
     // D$ store FIFO entries (write-through: every RAM-half store, drained to
