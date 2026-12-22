@@ -84,7 +84,7 @@ Core/                                    # Main RTL Folder
 ```
 
 ## Performance
-Anvil-Core reaches ~190-200 MHz on Artix-7 -3 in dual-issue configurations. The following table details performance across several useful configurations. Benchmarks use the compiler string GCC `-O3 -funroll-all-loops -finline-functions -finline-limit=1000 -fno-common -falign-functions=4 -falign-jumps=4 -falign-loops=4` and 10 iterations to facilitate speculation training.
+Current Anvil-Core builds score 5.003 CoreMark/MHz and 1.642 Embench/MHz at 195 MHz. The following table details an older performance sweep across several useful configurations. Benchmarks use the compiler string GCC `-O3 -funroll-all-loops -finline-functions -finline-limit=1000 -fno-common -falign-functions=4 -falign-jumps=4 -falign-loops=4` and 10 iterations to facilitate speculation training.
 
 | Configuration | Width | Cache (I/D) | PHT Size | CoreMark/MHz | IPC | MHz | CoreMark | LUTs | BRAMs |
 |---|---:|---|---:|---:|---:|---:|---:|---:|---:|
