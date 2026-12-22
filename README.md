@@ -105,4 +105,5 @@ All listed configurations pass RISCOF and complete the Vivado implementation flo
 See ``ARCHITECTURE.md`` for technical reference, design philosophy, and performance microarchitecture rationale. For a detailed log of architecture progression and changes, see ``Docs/ARCHITECTURE_HISTORY.md``.
 
 ## To-Do
-- F and A backend configurations are currently unsupported. The frontend will decode them but fail at issue time. 
+- F and A backend configurations are currently unsupported. The frontend will decode them but fail at issue time.
+- Late ALU trickery
