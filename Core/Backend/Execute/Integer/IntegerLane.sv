@@ -23,7 +23,6 @@ module IntegerLane
 
     // Forwarding Inputs
     input logic [31:0] forward_data [TOTAL_LANE_COUNT-1:0][EXECUTION_UNROLL:0], // used by all valid int forward points
-    input logic forward_ready [TOTAL_LANE_COUNT-1:0][EXECUTION_UNROLL:0], // tie all non iterative/memory points to 1 in top
     // Early word forward (ENABLE_EARLY_WORD_FORWARD): forward_early marks the
     // forward point whose word-load response is on early_data this cycle. The
     // response enters each operand at the last mux level (timing).
@@ -56,7 +55,12 @@ module IntegerLane
     // RAS repair: {enable, pop, snapshot} for this redirect (0 when off).
     output logic [RAS_RESTORE_W-1:0] redirect_ras_out,
 
-    // GShare training (raw, unregistered): a valid conditional branch at the
+    // RAS state of the operand-stage packet's fetch window: the target a return
+    // in it was predicted to, and the repair snapshot.
+    input fetch_pc_t return_target,
+    input logic [RAS_SNAP_W-1:0] return_snapshot,
+
+    // Predictor training (raw, unregistered): a valid conditional branch at the
     // resolution stage. BackendTop registers it and fires it once. Age is
     // redirect_age_out. Tied low when ENABLE_GSHARE = 0 or the lane has no BRU.
     output logic train_valid_out,
@@ -70,7 +74,6 @@ module IntegerLane
 
     // Result Broadcast
     output logic [31:0] result_data,
-    output logic [4:0] result_destination,
     output logic [AGE_WIDTH-1:0] result_age,
     output logic result_ready,
     // Valid final-slot instruction still waiting on its result. Older pending
@@ -82,8 +85,6 @@ module IntegerLane
     output logic [31:0] result_pc,
 
     // Register File Read Ports
-    output logic [4:0] reg_address_1,
-    output logic [4:0] reg_address_2,
     input logic [31:0] read_data_1,
     input logic [31:0] read_data_2
 
@@ -125,7 +126,6 @@ module IntegerLane
     end
 
     // Stall Causation Declarations
-    logic operand_stall;
     logic operand_present; // Registered packet presence, independent of combinational squash.
     logic iteration_stall;
     logic mul_iteration_stall;
@@ -138,9 +138,8 @@ module IntegerLane
         assign div_iteration_stall = 1'b0;
     end
     logic any_redirect;
-    // Operand waits are no longer formed here: Issue precomputes per-slot watch
-    // bits and BackendTop combines them with forward_ready. The equivalent local
-    // condition is operand_present && operand_stall.
+    // Operand waits are not formed here: Issue precomputes per-slot watch bits
+    // and BackendTop combines them with forward_ready.
     assign iteration_stall_out = iteration_stall;
 
     // Stage 2 Flush Logic
@@ -171,13 +170,10 @@ module IntegerLane
     // At unroll 1 the index field is ignored, so each source is a lane-select only.
     logic [31:0] forward_data_1;
     logic [31:0] forward_data_2;
-    logic forward_ready_1, forward_ready_2;
     logic forward_early_1, forward_early_2;
     always_comb begin
         forward_data_1 = 'x;
         forward_data_2 = 'x;
-        forward_ready_1 = 1'bx; // Unmatched is structurally impossible.
-        forward_ready_2 = 1'bx;
         forward_early_1 = 1'bx;
         forward_early_2 = 1'bx;
         for (int lane = 1; lane <= INTEGER_LANE_COUNT + MEMORY_LANE_COUNT; lane++) begin
@@ -185,30 +181,15 @@ module IntegerLane
                 if (issuer_payload[0].forward_lane_1 == LANE_WIDTH'(lane) &&
                     (EXECUTION_UNROLL == 1 || issuer_payload[0].forward_index_1 == UNROLL_WIDTH'(index))) begin
                     forward_data_1 = forward_data[lane][index];
-                    forward_ready_1 = forward_ready[lane][index];
                     forward_early_1 = forward_early[lane][index];
                 end
                 if (issuer_payload[0].forward_lane_2 == LANE_WIDTH'(lane) &&
                     (EXECUTION_UNROLL == 1 || issuer_payload[0].forward_index_2 == UNROLL_WIDTH'(index))) begin
                     forward_data_2 = forward_data[lane][index];
-                    forward_ready_2 = forward_ready[lane][index];
                     forward_early_2 = forward_early[lane][index];
                 end
             end
         end
-    end
-    always_comb begin
-        operand_stall =
-            (decoder_payload[0].common.rs1_valid &&
-             !issuer_payload[0].read_reg_file_1 &&
-             !(ENABLE_BYPASS && issuer_payload[0].use_bypass_1) &&
-             !(SLICE_BYPASS_ON && issuer_payload[0].slice_1) &&
-             !forward_ready_1) ||
-            (decoder_payload[0].common.rs2_valid &&
-             !issuer_payload[0].read_reg_file_2 &&
-             !(ENABLE_BYPASS && issuer_payload[0].use_bypass_2) &&
-             !(SLICE_BYPASS_ON && issuer_payload[0].slice_2) &&
-             !forward_ready_2);
     end
 
     // Bypass Data Selection
@@ -239,8 +220,6 @@ module IntegerLane
     logic [31:0] file_data_1;
     logic [31:0] file_data_2;
     always_comb begin
-        reg_address_1 = decoder_payload[0].common.rs1;
-        reg_address_2 = decoder_payload[0].common.rs2;
         file_data_1 = read_data_1;
         file_data_2 = read_data_2;
     end
@@ -252,14 +231,17 @@ module IntegerLane
     // the ALU sees final operands and its bypass loop carries no source select.
     // Every select below is from registered payload. Late bypass data enters
     // last, through a single 2:1 whose select is also early.
-    logic alu_operands;
+    // JALR takes its immediate as operand 2 as well: the ALU adder forms its target.
+    logic alu_operands, jalr_operands;
     logic override_1, override_2, take_bypass_1, take_bypass_2, take_early_1, take_early_2;
     logic [31:0] early_source_1, early_source_2;
     always_comb begin
         alu_operands = IS_ALU && decoder_payload[0].common.capability == CAP_ALU;
         override_1 = alu_operands && (decoder_payload[0].alu.source == ALU_PC_IMM ||
             decoder_payload[0].alu.source == ALU_ZERO_IMM);
-        override_2 = alu_operands && decoder_payload[0].alu.source != ALU_RS1_RS2;
+        jalr_operands = IS_BRU && decoder_payload[0].common.capability == CAP_BRU &&
+            decoder_payload[0].bru.operation == BR_JALR;
+        override_2 = jalr_operands || (alu_operands && decoder_payload[0].alu.source != ALU_RS1_RS2);
 
         early_source_1 = issuer_payload[0].read_reg_file_1 ? file_data_1 : forward_data_1;
         early_source_2 = issuer_payload[0].read_reg_file_2 ? file_data_2 : forward_data_2;
@@ -302,37 +284,29 @@ module IntegerLane
         case (decoder_payload[0].alu.operation)
             ALU_ADD, ALU_SUB: alu_control_next = '{sum: 1'b1, logic_op: LOGIC_NONE, default: 1'b0};
             ALU_SLL: alu_control_next = '{shift_left: 1'b1, logic_op: LOGIC_NONE, default: 1'b0};
-            ALU_SLT: alu_control_next = '{set_less: 1'b1, logic_op: LOGIC_NONE, default: 1'b0};
-            ALU_SLTU: alu_control_next = '{set_less_unsigned: 1'b1, logic_op: LOGIC_NONE, default: 1'b0};
+            ALU_SLT, ALU_SLTU: alu_control_next = '{set_less: 1'b1, logic_op: LOGIC_NONE, default: 1'b0};
             ALU_XOR: alu_control_next = '{logic_op: LOGIC_XOR, default: 1'b0};
             ALU_SRL, ALU_SRA: alu_control_next = '{shift_right: 1'b1, logic_op: LOGIC_NONE, default: 1'b0};
             ALU_OR: alu_control_next = '{logic_op: LOGIC_OR, default: 1'b0};
             ALU_AND: alu_control_next = '{logic_op: LOGIC_AND, default: 1'b0};
         endcase
         alu_control_next.subtract = decoder_payload[0].alu.operation == ALU_SUB;
-        // Register-amount SRA only (its fill is decoded from rhs in the ALU's
-        // full result); SRAI uses fill_mask below.
-        alu_control_next.arithmetic_shift = decoder_payload[0].alu.operation == ALU_SRA && !override_2;
+        alu_control_next.arithmetic_shift = decoder_payload[0].alu.operation == ALU_SRA;
     end
-    // SRA-immediate sign-fill mask for the bypass shifter (the vacated top
-    // shamt bits), from the decode packet's immediate: registered with the
-    // operands, so the bypass right shift is (lhs >> shamt) | (mask & lhs[31])
-    // with no SRA control or mask decode in the cycle. Zero for every other op
-    // (register SRA does not bypass; see Definitions::alu_bypassable).
-    // Bypass-shifter amount: the immediate's low bits, loaded unconditionally
-    // (only immediate shifts bypass; for anything else the bypass shifter's
-    // output is unused). A dedicated low-fanout flop, off the operand mux.
-    logic [4:0] bypass_shamt;
-    logic [31:0] fill_mask_next, fill_mask;
-    assign fill_mask_next = (decoder_payload[0].alu.operation == ALU_SRA && override_2) ?
-        ~(32'hFFFF_FFFF >> decoder_payload[0].common.immediate[4:0]) : '0;
+    // Shift amount in its own flops, off the shared rs2 operand flops' fanout
+    // (the shifters are in the ALU -> bypass -> operand loop). keep: synthesis
+    // would merge them back.
+    (* keep = "true" *) logic [4:0] shamt;
+    logic compare_signed;
     always_ff @(posedge clk) begin
         if (!stall) begin
             source_1 <= temp_source_1;
             source_2 <= temp_source_2;
             alu_control <= alu_control_next;
-            fill_mask <= fill_mask_next;
-            bypass_shamt <= decoder_payload[0].common.immediate[4:0];
+            shamt <= temp_source_2[4:0];
+            compare_signed <= decoder_payload[0].common.capability == CAP_ALU ?
+                decoder_payload[0].alu.operation == ALU_SLT :
+                decoder_payload[0].bru.operation inside {BR_LT, BR_GE};
         end
     end
 
@@ -360,7 +334,10 @@ module IntegerLane
     // First Execution Stage Combinational Logic
     // Fall-through is local to execution; frontend next_pc is unspecified.
     logic [31:0] next_pc;
-    logic [31:0] alu_result;
+    logic [31:0] alu_result, alu_sum;
+    // One less-than for SLT/SLTU and the branches: flipping both sign bits
+    // turns the unsigned compare into the signed one.
+    wire less = {alu_lhs[31] ^ compare_signed, alu_lhs[30:0]} < {alu_rhs[31] ^ compare_signed, alu_rhs[30:0]};
     if (IS_ALU) begin : gen_alu
         logic [31:0] result, bypass_result;
         assign alu_result = result;
@@ -370,8 +347,9 @@ module IntegerLane
         assign slice_data_out = SLICE_BYPASS_ON && LANE_ID == 1 ? result : 'x;
         ArithmaticUnit alu (
             .control(alu_control),
-            .bypass_fill_mask(fill_mask),
-            .bypass_shamt(bypass_shamt),
+            .shamt(shamt),
+            .less(less),
+            .sum(alu_sum),
             .lhs(alu_lhs),
             .rhs(alu_rhs),
             .result(result),
@@ -379,15 +357,21 @@ module IntegerLane
         );
     end else begin : no_alu
         assign alu_result = '0;
+        assign alu_sum = source_1 + source_2;
         assign bypass_data_out = 'x;
         assign slice_data_out = 'x;
     end if (IS_BRU) begin : gen_bru
         // Fall-through and direct (pc-relative) target from packet fields only,
         // registered in the operand stage with the operands: no adder on the
-        // execute-stage link/redirect paths. Only JALR adds in execute.
+        // execute-stage link/redirect paths. Only JALR adds in execute (on the
+        // ALU's adder).
         logic [31:0] next_pc_q, direct_target_q;
+        fetch_pc_t return_target_q;
+        logic [RAS_SNAP_W-1:0] return_snapshot_q;
         always_ff @(posedge clk) begin
             if (!stall) begin
+                return_target_q <= return_target;
+                return_snapshot_q <= return_snapshot;
                 next_pc_q <= decoder_payload[0].common.pc +
                     (decoder_payload[0].bru.is_compressed ? 32'd2 : 32'd4);
                 direct_target_q <= decoder_payload[0].common.pc + decoder_payload[0].common.immediate;
@@ -402,10 +386,11 @@ module IntegerLane
             .operation(decoder_payload[1].bru.operation),
             .source_1(source_1),
             .source_2(source_2),
-            .immediate(decoder_payload[1].common.immediate),
+            .less(less),
+            .register_target(alu_sum),
             .direct_target(direct_target_q),
             .predicted_taken(decoder_payload[1].bru.predicted_taken),
-            .return_rs1(32'(decoder_payload[1].bru.ras_rs1)),
+            .return_rs1(32'(return_target_q)),
             .return_imm_zero(decoder_payload[1].bru.ras_imm_zero),
             .redirect(redirect),
             .target(target),
@@ -435,7 +420,7 @@ module IntegerLane
         if (RAS_REPAIR_ON) begin : ras_repair
             wire jalr = decoder_payload[1].bru.operation == BR_JALR;
             assign redirect_ras_out = {!jalr || decoder_payload[1].bru.predicted_taken,
-                jalr, decoder_payload[1].bru.ras_snap};
+                jalr, return_snapshot_q};
         end else begin : no_ras_repair
             assign redirect_ras_out = '0;
         end
@@ -444,7 +429,7 @@ module IntegerLane
             assign train_valid_out = condition &&
                 decoder_payload[1].bru.operation inside {BR_EQ, BR_NE, BR_LT, BR_GE, BR_LTU, BR_GEU};
             assign train_taken_out = taken;
-            assign train_pht_out = decoder_payload[1].bru.pht_index;
+            assign train_pht_out = PHT_INDEX_W'({decoder_payload[1].bru.window, decoder_payload[1].bru.pht_index});
         end else begin : gen_no_train
             assign train_valid_out = 1'b0;
             assign train_taken_out = 1'b0;
@@ -481,43 +466,23 @@ module IntegerLane
     end if (IS_DIV) begin : gen_div
         logic [31:0] result;
         logic valid;
-        if (ENABLE_ITERATIVE_DIVIDER) begin : iterative
-            DividerIterative divider (
-                .clk(clk),
-                .reset(reset_active || trap_flush), // Resets only unit valid/busy bits.
-                .stall(stall),
-                .flush(stage_2_flush), // In-flight redirect squashing remains lane-owned.
-                .valid_in(valid_payload[1] &&
-                    decoder_payload[1].common.capability == CAP_DIV &&
-                    !trap_bit[1]),
-                .integer_payload('{source_1: source_1, source_2: source_2,
-                    pc: decoder_payload[1].common.pc,
-                    rd_valid: decoder_payload[1].common.rd_valid,
-                    trap_type: decoder_payload[1].common.trap_type}),
-                .div_payload(decoder_payload[1].div),
-                .iteration_stall(div_iteration_stall),
-                .data(result),
-                .valid_out(valid)
-            );
-        end else begin : unrolled
-            Divider divider (
-                .clk(clk),
-                .reset(reset_active || trap_flush), // Resets only unit valid/busy bits.
-                .stall(stall),
-                .flush(stage_2_flush), // In-flight redirect squashing remains lane-owned.
-                .valid_in(valid_payload[1] &&
-                    decoder_payload[1].common.capability == CAP_DIV &&
-                    !trap_bit[1]),
-                .integer_payload('{source_1: source_1, source_2: source_2,
-                    pc: decoder_payload[1].common.pc,
-                    rd_valid: decoder_payload[1].common.rd_valid,
-                    trap_type: decoder_payload[1].common.trap_type}),
-                .div_payload(decoder_payload[1].div),
-                .iteration_stall(div_iteration_stall),
-                .data(result),
-                .valid_out(valid)
-            );
-        end
+        Divider divider (
+            .clk(clk),
+            .reset(reset_active || trap_flush), // Resets only unit valid/busy bits.
+            .stall(stall),
+            .flush(stage_2_flush), // In-flight redirect squashing remains lane-owned.
+            .valid_in(valid_payload[1] &&
+                decoder_payload[1].common.capability == CAP_DIV &&
+                !trap_bit[1]),
+            .integer_payload('{source_1: source_1, source_2: source_2,
+                pc: decoder_payload[1].common.pc,
+                rd_valid: decoder_payload[1].common.rd_valid,
+                trap_type: decoder_payload[1].common.trap_type}),
+            .div_payload(decoder_payload[1].div),
+            .iteration_stall(div_iteration_stall),
+            .data(result),
+            .valid_out(valid)
+        );
     end
 
     // Unit results are independent: their natural completion stages can differ.
@@ -616,7 +581,6 @@ module IntegerLane
 
     // Result Broadcast
     assign result_data = data_payload[LAST_EXECUTION_STAGE];
-    assign result_destination = decoder_payload[LAST_EXECUTION_STAGE].common.rd;
     assign result_age = issuer_payload[LAST_EXECUTION_STAGE].input_age;
     assign result_pending = valid_payload[LAST_EXECUTION_STAGE] && !final_ready_q;
     assign result_valid = valid_payload[LAST_EXECUTION_STAGE];

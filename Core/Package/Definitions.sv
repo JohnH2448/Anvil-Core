@@ -7,9 +7,9 @@ package Definitions;
     } AluLogic_;
 
     // ALU controls decoded at the operand latch. sum, shift_left, set_less,
-    // set_less_unsigned, shift_right and a non-NONE logic code are mutually exclusive.
+    // shift_right and a non-NONE logic code are mutually exclusive.
     typedef struct packed {
-        logic sum, shift_left, set_less, set_less_unsigned, shift_right;
+        logic sum, shift_left, set_less, shift_right;
         AluLogic_ logic_op;
         logic subtract, arithmetic_shift;
     } AluControl_;
@@ -56,10 +56,9 @@ package Definitions;
     typedef struct packed {
         Enumerations::BranchOperation_ operation;
         logic predicted_taken;
-        logic [DerivedParameters::PHT_INDEX_W-1:0] pht_index; // GShare index (0 when off)
-        logic [DerivedParameters::RAS_CHECK_W-1:0] ras_rs1; // RAS: rs1 that makes a predicted return correct (0 when off)
+        logic [DerivedParameters::PREDICT_TAG_W-1:0] pht_index; // predictor tag (0 when off)
+        logic [DerivedParameters::WINDOW_ID_W-1:0] window; // fetch window number: RAS state, Tage lookup
         logic ras_imm_zero; // RAS: the JALR offset is zero (only those can be correct returns)
-        logic [DerivedParameters::RAS_SNAP_W-1:0] ras_snap; // RAS repair: window snapshot (0 when off)
         logic is_compressed;
     } DecodeBru_;
 
@@ -154,7 +153,7 @@ package Definitions;
     } IssuerPacket_;
 
 
-    // Halfword predecode stored in the I$ (ENABLE_FAST_FETCH): {branch, compressed}
+    // Halfword predecode stored in the I$: {branch, compressed}
     // if an instruction starts here. Same marking as Queue's is_branch16/32/is_jalr.
     function automatic logic [1:0] halfword_predecode(input logic [15:0] h);
         logic branch;

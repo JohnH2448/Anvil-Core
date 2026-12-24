@@ -135,13 +135,6 @@ package Enumerations;
         TIMEH_R = 5'b10001 // Zicntr timeh: CLINT mtime high half
     } CSR_R;
 
-    typedef enum logic [1:0] {
-        INTEGER = 2'b00,
-        FLOATING = 2'b01,
-        MEMORY = 2'b10,
-        SERIAL = 2'b11
-    } LaneType_;
-
     // A single execution capability is required when trap_type is NONE.
     // Conversions, bit moves and classification use the independent CAP_FP_CONVERT.
     typedef enum logic [3:0] {

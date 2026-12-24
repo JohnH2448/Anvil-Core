@@ -1,5 +1,5 @@
 // Load/store unit with separate load and store ports (STORE_PORT_ON; one
-// memory lane, direct send, DCacheStream). Same lane-side contract, traps,
+// memory lane, direct send, cached mode). Same lane-side contract, traps,
 // squash and locking as LoadStoreUnit.sv; see there. Differences:
 // - The queue head goes out as a store (request_store / store_ready) or as a load
 //   (request_valid / request_ready). Accepting a store completes it: only loads

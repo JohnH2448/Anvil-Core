@@ -10,6 +10,9 @@ module BackendTop
     input logic accept_vector [TOTAL_LANE_COUNT-1:0],
     // Registered by FrontendTop: producer slots the operand-stage packets wait on.
     input logic watch [TOTAL_LANE_COUNT-1:0][EXECUTION_UNROLL:0],
+    // RAS state of each operand-stage packet's fetch window (BRU lanes).
+    input fetch_pc_t return_target [TOTAL_LANE_COUNT-1:0],
+    input logic [RAS_SNAP_W-1:0] return_snapshot [TOTAL_LANE_COUNT-1:0],
     // Registered by FrontendTop: integer source registers per issue slot.
     input logic [4:0] slot_rs1 [ISSUE_WIDTH-1:0],
     input logic [4:0] slot_rs2 [ISSUE_WIDTH-1:0],
@@ -33,7 +36,7 @@ module BackendTop
     // Pending and enabled interrupt for Decode to tag onto a valid instruction.
     output Enumerations::TrapType_ interrupt_request,
     output logic [31:0] redirect_pc,
-    output logic [31:0] redirect_row_next, // ENABLE_FAST_FETCH: fetch_row_after(redirect_pc)
+    output logic [31:0] redirect_row_next, // fetch_row_after(redirect_pc)
     output logic result_trap [TOTAL_LANE_COUNT-1:0],
     // Writeback-time trap: some final-slot instruction traps and every older
     // final-slot instruction has its result. Not stall gated.
@@ -131,7 +134,6 @@ module BackendTop
             assign lane_read_2[l] = read_data[2*issuer_packet[l].input_age+1];
         end
     end
-    logic [4:0] result_destination [WRITERS];
     logic [31:0] result_data [WRITERS];
     logic [AGE_WIDTH-1:0] result_age [WRITERS];
     logic result_ready [WRITERS], result_pending [WRITERS], writer_trap [WRITERS];
@@ -154,8 +156,18 @@ module BackendTop
     // store has left the LSU, so the refetch and later accesses see them.
     // Both terms are flops (serial fence_hold is a registered superset of a
     // FENCE in the final slot), so the drain stall has no final-slot decode.
-    logic serial_fence_hold;
-    wire fence_drain = serial_fence_hold && (lsu_busy || memory_busy);
+    // The busy flags are registered here (timing: memory_busy comes from the D$
+    // and stall fans out everywhere). An older store enters the LSU no later than
+    // the FENCE leaves the first execute stage and is covered from then until it
+    // is in memory, so with a stage between that one and the final slot the copy
+    // is already high when the FENCE arrives; without one the flags are used live.
+    logic serial_fence_hold, drain_busy;
+    if (EXECUTION_UNROLL >= 2) begin : registered_busy
+        always_ff @(posedge clk) drain_busy <= lsu_busy || memory_busy;
+    end else begin : live_busy
+        assign drain_busy = lsu_busy || memory_busy;
+    end
+    wire fence_drain = serial_fence_hold && drain_busy;
     logic cancel_checkin;
     logic [31:0] return_data;
     logic [31:0] early_data; // return_data, or the memory lane's formatted early load
@@ -176,8 +188,8 @@ module BackendTop
     //   does not change), and nothing reads a final-slot producer's rd from
     //   the RF until it has left (read_reg_file needs index > final slot;
     //   serial results are never forwarded and wait the same way). A held
-    //   CSR read rewrites its live value; the advancing edge writes last.
-    //   writer_trap, result_destination and result_age are static while a
+    //   CSR read may rewrite a newer value; the advancing edge writes last.
+    //   writer_trap and result_age are static while a
     //   group is held, so kill and WAW decisions do not change under stall.
     // - Trap kill: a writer younger than any trapping final-slot instruction
     //   never writes. Raw writer_trap is used, so a younger instruction is
@@ -243,7 +255,6 @@ module BackendTop
     logic retire_edge;
     logic retiring [WRITERS];
     logic [RETIRE_WIDTH-1:0] retire_count;
-    logic [RETIRE_WIDTH-1:0] retire_older; // older valid group members of the serial instruction
     // The same count formed at issue from the registered issue packets
     // (every non-serial lane is a writer), carried down the serial lane.
     logic [RETIRE_WIDTH-1:0] issue_older;
@@ -255,17 +266,10 @@ module BackendTop
     always_comb begin
         retire_edge = !stall || trap;
         retire_count = '0;
-        retire_older = '0;
         foreach (retiring[i]) begin
             retiring[i] = result_valid[i] && !killed[i] &&
                 (!writer_trap[i] || (i == SERIAL_WRITER && (serial_mret || serial_fence_i)));
             retire_count += RETIRE_WIDTH'(retiring[i]);
-            // Only used by a serial instruction that itself retires, and then
-            // every older valid group member retires too (an older trap would
-            // have killed it). So validity alone suffices: no trap/kill logic
-            // on the minstret read path.
-            if (i != SERIAL_WRITER && result_age[i] < result_age[SERIAL_WRITER])
-                retire_older += RETIRE_WIDTH'(result_valid[i]);
         end
     end
     // Ages are the original issue slots. Select the payload independently
@@ -327,14 +331,18 @@ module BackendTop
     // result_fence_i are valid-qualified and imply result_trap).
     logic edge_mret, edge_fence_i, edge_interrupt;
     logic [31:0] edge_pc;
+    Enumerations::TrapType_ edge_type;
     always_comb begin
         logic take;
         edge_pc = '0;
+        edge_type = Enumerations::TrapType_'('0);
         edge_interrupt = 1'b0;
         foreach (writer_trap[i]) begin
             take = writer_trap[i] && !killed[i];
             edge_pc |= {32{take}} & writer_pc[i];
-            edge_interrupt |= take && writer_trap_type[i] inside
+            edge_type = Enumerations::TrapType_'(edge_type | ({$bits(edge_type){take}} & writer_trap_type[i]));
+            // Decode tags an interrupt on a packet for the serial lane only.
+            if (i == SERIAL_WRITER) edge_interrupt = take && writer_trap_type[i] inside
                 {Enumerations::SOFTWARE_INTERRUPT, Enumerations::TIMER_INTERRUPT, Enumerations::EXTERNAL_INTERRUPT};
         end
         edge_mret = !killed[SERIAL_WRITER] && serial_mret;
@@ -370,10 +378,10 @@ module BackendTop
                 .result_mret(serial_mret), .result_fence_i(serial_fence_i), .fence_hold(serial_fence_hold), .result_trap_type(writer_trap_type[SERIAL_WRITER]),
                 .result_pc(writer_pc[SERIAL_WRITER]),
                 .redirect_taken(redirect), .redirect_age,
-                .reg_address_1(), .read_data_1(lane_read_1[i]),
-                .retire_edge, .retire_self(retiring[SERIAL_WRITER]), .retire_count, .retire_older, .issue_older,
+                .read_data_1(lane_read_1[i]),
+                .retire_edge, .retire_self(retiring[SERIAL_WRITER]), .retire_count, .older_trap(killed[SERIAL_WRITER]), .issue_older,
                 .result_valid(result_valid[SERIAL_WRITER]),
-                .result_data(result_data[SERIAL_WRITER]), .result_destination(result_destination[SERIAL_WRITER]),
+                .result_data(result_data[SERIAL_WRITER]),
                 .result_age(result_age[SERIAL_WRITER]), .result_ready(result_ready[SERIAL_WRITER]),
                 .result_pending(result_pending[SERIAL_WRITER]), .result_trap(result_trap[i])
             );
@@ -394,19 +402,19 @@ module BackendTop
             ) lane (
                 .clk, .reset, .stall, .iteration_stall_out(iteration_stall[i]),
                 .decoder_packet(decoder_packet[i]), .issuer_packet(issuer_packet[i]), .accept(accept_vector[i]), .recovery_flush(redirect_taken), .trap_flush(trap),
-                .forward_data, .forward_ready, .forward_data_out(forward_data[i]), .forward_ready_out(final_ready),
+                .forward_data, .forward_data_out(forward_data[i]), .forward_ready_out(final_ready),
                 .forward_early, .early_data,
                 .bypass_data, .bypass_data_out(bypass_data[i]),
                 .slice_data_in(slice_data[INTEGER_LANE_COUNT >= 2 ? 1 : i]), .slice_data_out(slice_data[i]),
                 .redirect_taken(redirect), .redirect_age, .redirect_taken_out(redirect[i]),
                 .redirect_age_out(redirect_age[i]), .redirect_pc_out(target[i]),
+                .return_target(return_target[i]), .return_snapshot(return_snapshot[i]),
                 .train_valid_out(raw_train_valid), .train_taken_out(raw_train_taken), .train_pht_out(raw_train_pht),
                 .redirect_ras_out(redirect_ras_lane[i]),
                 .result_ready(result_ready[PORT]), .result_pending(result_pending[PORT]), .result_valid(result_valid[PORT]),
                 .result_trap(result_trap[i]), .result_trap_type(writer_trap_type[PORT]), .result_pc(writer_pc[PORT]),
                 .result_age(result_age[PORT]),
-                .result_destination(result_destination[PORT]), .result_data(result_data[PORT]),
-                .reg_address_1(), .reg_address_2(),
+                .result_data(result_data[PORT]),
                 .read_data_1(lane_read_1[i]), .read_data_2(lane_read_2[i])
             );
             assign writer_trap[PORT] = result_trap[i];
@@ -438,7 +446,7 @@ module BackendTop
             ) lane (
                 .clk, .reset, .stall, .iteration_stall_out(iteration_stall[i]),
                 .decoder_packet(decoder_packet[i]), .issuer_packet(issuer_packet[i]), .accept(accept_vector[i]), .recovery_flush(redirect_taken),
-                .forward_data, .forward_ready, .forward_data_out(forward_data[i]), .forward_ready_out(forward_ready[i]),
+                .forward_data, .forward_data_out(forward_data[i]), .forward_ready_out(forward_ready[i]),
                 .forward_early, .early_data, .forward_early_out(forward_early[i]), .early_data_out(early_data),
                 .bypass_data, .bypass_data_out(bypass_data[i]),
                 .redirect_taken(redirect), .redirect_age, .redirect_taken_out(redirect[i]),
@@ -446,8 +454,7 @@ module BackendTop
                 .result_ready(result_ready[PORT]), .result_pending(result_pending[PORT]), .result_valid(result_valid[PORT]),
                 .result_trap(result_trap[i]), .result_trap_type(writer_trap_type[PORT]), .result_pc(writer_pc[PORT]),
                 .result_age(result_age[PORT]),
-                .result_destination(result_destination[PORT]), .result_data(result_data[PORT]),
-                .reg_address_1(), .reg_address_2(),
+                .result_data(result_data[PORT]),
                 .read_data_1(lane_read_1[i]), .read_data_2(lane_read_2[i]),
                 .request_valid(pending[i-MEMORY_BASE]), .request_candidate(candidate[i-MEMORY_BASE]), .request_early(early_load[i-MEMORY_BASE]), .request_present(present[i-MEMORY_BASE]), .request_age(age[i-MEMORY_BASE]),
                 .request_address(address[i-MEMORY_BASE]), .request_data(data[i-MEMORY_BASE]), .request_mask(mask[i-MEMORY_BASE]), .request_size(size[i-MEMORY_BASE]), .request_fault(fault[i-MEMORY_BASE]),
@@ -499,36 +506,16 @@ module BackendTop
         stall |= lsu_full || fence_drain;
     end
 
-    // Trap skid buffers: one per writer, at the end of each lane. They absorb
-    // the writeback point every cycle with no enable, so the cycle after the
-    // trap edge (redirect_trap) has flops to work from. take marks the one
-    // writer whose trap fired: the oldest trapping writer (no older raw trap).
-    logic skid_take [WRITERS];
-    logic skid_mret, skid_fence_i;
-    Enumerations::TrapType_ skid_type [WRITERS];
-    logic [31:0] skid_pc [WRITERS];
+    // Trap skid buffer: the oldest trapping writer's type and PC, selected at the
+    // trap edge (edge_* above) and absorbed every cycle with no enable, so the
+    // cycle after the trap edge (redirect_trap) has flops to work from.
     always_ff @(posedge clk) begin
-        foreach (skid_take[i]) begin
-            skid_take[i] <= trap && writer_trap[i] && !killed[i];
-            skid_type[i] <= writer_trap_type[i];
-            skid_pc[i] <= writer_pc[i];
-        end
-        skid_mret <= serial_mret;
-        skid_fence_i <= serial_fence_i;
+        entry_type <= edge_type;
+        entry_pc <= edge_pc;
+        entry_mret <= trap && edge_mret;
+        entry_fence_i <= trap && edge_fence_i;
     end
-    // One-hot select in the skid cycle (entry_* / trap_target are declared
-    // above the lanes generate, which connects them).
-    always_comb begin
-        entry_mret = skid_take[SERIAL_WRITER] && skid_mret;
-        entry_fence_i = skid_take[SERIAL_WRITER] && skid_fence_i;
-        redirect_fence = entry_fence_i;
-        entry_type = Enumerations::TrapType_'('0);
-        entry_pc = '0;
-        foreach (skid_take[i]) begin
-            entry_type = Enumerations::TrapType_'(entry_type | ({$bits(entry_type){skid_take[i]}} & skid_type[i]));
-            entry_pc |= {32{skid_take[i]}} & skid_pc[i];
-        end
-    end
+    assign redirect_fence = entry_fence_i;
     logic redirect_q [N-1:0];
     // redirect_win_q: this lane's captured request is the oldest captured on
     // the same edge (one-hot over lanes). Requests are only ever captured

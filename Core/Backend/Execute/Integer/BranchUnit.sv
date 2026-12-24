@@ -6,7 +6,8 @@ module BranchUnit
     input BranchOperation_ operation,
     input logic [31:0] source_1,
     input logic [31:0] source_2,
-    input logic [31:0] immediate,
+    input logic less, // source_1 < source_2 with the operation's signedness
+    input logic [31:0] register_target, // source_1 + immediate (JALR), from the lane's adder
     // pc + immediate, registered by the lane (JAL and conditional branches).
     input logic [31:0] direct_target,
     input logic predicted_taken,
@@ -22,8 +23,7 @@ module BranchUnit
     logic actual_taken;
     logic [31:0] taken_target;
     logic [31:0] target_sum;
-    // Only JALR needs an execute-stage add (its base is an operand).
-    assign target_sum = operation == BR_JALR ? source_1 + immediate : direct_target;
+    assign target_sum = operation == BR_JALR ? register_target : direct_target;
 
     always_comb begin
         // Bit 0 cleared for every operation: JALR requires it, and B/J targets
@@ -40,10 +40,10 @@ module BranchUnit
             BR_NONE: actual_taken = 1'b0;
             BR_EQ: actual_taken = source_1 == source_2;
             BR_NE: actual_taken = source_1 != source_2;
-            BR_LT: actual_taken = $signed(source_1) < $signed(source_2);
-            BR_GE: actual_taken = $signed(source_1) >= $signed(source_2);
-            BR_LTU: actual_taken = source_1 < source_2;
-            BR_GEU: actual_taken = source_1 >= source_2;
+            BR_LT: actual_taken = less;
+            BR_GE: actual_taken = !less;
+            BR_LTU: actual_taken = less;
+            BR_GEU: actual_taken = !less;
             BR_JAL: actual_taken = 1'b1;
             BR_JALR: begin
                 actual_taken = 1'b1;

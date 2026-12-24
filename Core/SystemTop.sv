@@ -29,9 +29,9 @@ module SystemTop
 
     // External memory bus (cached configuration only; ENABLE_CACHES = 0 leaves
     // it idle: mem_req_valid = 0, inputs ignored). Single 32-bit
-    // words, in-order responses, writes answered too. ENABLE_PIPELINED_BUS: up to
+    // words, in-order responses, writes answered too. Up to
     // MEMORY_OUTSTANDING requests may be accepted before their responses (a memory
-    // that takes one at a time holds mem_req_ready low); otherwise one at a time. Nothing is
+    // that takes one at a time holds mem_req_ready low). Nothing is
     // instantiated behind it: the integrator attaches memory (off-chip, or
     // inferred BRAM). Addresses are not
     // range checked here; the AGU's MAX_MEMORY_ADDRESS fault is the only check.
@@ -47,9 +47,8 @@ module SystemTop
     // Two memory modes (Parameters::ENABLE_CACHES):
     //   0  bare BRAM: RAM (size MAX_MEMORY_ADDRESS, loaded from HEX_FILE) +
     //      Crossbar, as before caches. The mem_* bus is idle.
-    //   1  cached: an I$, a D$ and their crossbar (streaming versions by
-    //      parameter); all memory is behind the mem_*
-    //      bus. No RAM is instantiated and HEX_FILE is unused. Both configurations expose the
+    //   1  cached: an I$, a D$ and their crossbar; all memory is behind the
+    //      mem_* bus. No RAM is instantiated and HEX_FILE is unused. Both configurations expose the
     // device request view (device_*) that CLINT/UART and the sim harnesses use.
 
     // Reset stretch: internal reset for RESET_CYCLES clocks after reset falls.
@@ -145,78 +144,37 @@ module SystemTop
         logic [31:0] d_req_address, d_req_wdata, d_resp_data;
         logic [3:0] d_req_mask;
 
-        if (ENABLE_STREAM_ICACHE) begin : stream_icache
-            ICacheStream icache (
-                .clk, .reset(system_reset),
-                .fetch_enable(fetch_request), .fetch_address, .fetch_row_next, .fetch_predecode, .fetch_data, .fetch_valid,
-                .replay(fetch_replay), .replay_pc(fetch_replay_pc),
-                .flush(fence_i),
-                .ext_req_valid(i_req_valid), .ext_req_ready(i_req_ready), .ext_req_address(i_req_address),
-                .ext_resp_valid(i_resp_valid), .ext_resp_data(i_resp_data)
-            );
-        end else begin : simple_icache
-            assign fetch_predecode = '0; // unused
-            ICache icache (
-                .clk, .reset(system_reset),
-                .fetch_enable(fetch_request), .fetch_address, .fetch_data, .fetch_valid,
-                .replay(fetch_replay), .replay_pc(fetch_replay_pc),
-                .flush(fence_i),
-                .ext_req_valid(i_req_valid), .ext_req_ready(i_req_ready), .ext_req_address(i_req_address),
-                .ext_resp_valid(i_resp_valid), .ext_resp_data(i_resp_data)
-            );
-        end
+        ICache icache (
+            .clk, .reset(system_reset),
+            .fetch_enable(fetch_request), .fetch_address, .fetch_row_next, .fetch_predecode, .fetch_data, .fetch_valid,
+            .replay(fetch_replay), .replay_pc(fetch_replay_pc),
+            .flush(fence_i),
+            .ext_req_valid(i_req_valid), .ext_req_ready(i_req_ready), .ext_req_address(i_req_address),
+            .ext_resp_valid(i_resp_valid), .ext_resp_data(i_resp_data)
+        );
 
-        if (ENABLE_STREAM_DCACHE) begin : stream_dcache
-            DCacheStream dcache (
-                .clk, .reset(system_reset),
-                .request_valid, .request_write, .request_direct, .request_address,
-                .request_queue_address(request_write_address), .request_direct_address,
-                .request_wdata(request_data),
-                .request_mask, .request_ready, .store_valid(request_store), .store_ready, .direct_hit, .response_valid, .response_miss, .response_data,
-                .memory_busy,
-                .ext_req_valid(d_req_valid), .ext_req_ready(d_req_ready), .ext_req_write(d_req_write),
-                .ext_req_address(d_req_address), .ext_req_wdata(d_req_wdata), .ext_req_mask(d_req_mask),
-                .ext_resp_valid(d_resp_valid), .ext_resp_data(d_resp_data)
-            );
-        end else begin : simple_dcache
-            assign store_ready = 1'b0; // unused
-            assign direct_hit = 1'b0; // unused
-            DCache dcache (
-                .clk, .reset(system_reset),
-                .request_valid, .request_write, .request_direct, .request_address,
-                .request_queue_address(request_write_address), .request_direct_address,
-                .request_wdata(request_data),
-                .request_mask, .request_ready, .response_valid, .response_miss, .response_data,
-                .memory_busy,
-                .ext_req_valid(d_req_valid), .ext_req_ready(d_req_ready), .ext_req_write(d_req_write),
-                .ext_req_address(d_req_address), .ext_req_wdata(d_req_wdata), .ext_req_mask(d_req_mask),
-                .ext_resp_valid(d_resp_valid), .ext_resp_data(d_resp_data)
-            );
-        end
+        DCache dcache (
+            .clk, .reset(system_reset),
+            .request_valid, .request_write, .request_direct, .request_address,
+            .request_queue_address(request_write_address), .request_direct_address,
+            .request_wdata(request_data),
+            .request_mask, .request_ready, .store_valid(request_store), .store_ready, .direct_hit, .response_valid, .response_miss, .response_data,
+            .memory_busy,
+            .ext_req_valid(d_req_valid), .ext_req_ready(d_req_ready), .ext_req_write(d_req_write),
+            .ext_req_address(d_req_address), .ext_req_wdata(d_req_wdata), .ext_req_mask(d_req_mask),
+            .ext_resp_valid(d_resp_valid), .ext_resp_data(d_resp_data)
+        );
 
-        if (ENABLE_PIPELINED_BUS) begin : pipelined_bus
-            PipelinedCrossbar crossbar (
-                .clk, .reset(system_reset),
-                .i_req_valid, .i_req_ready, .i_req_address, .i_resp_valid, .i_resp_data,
-                .d_req_valid, .d_req_ready, .d_req_write, .d_req_address, .d_req_wdata, .d_req_mask,
-                .d_resp_valid, .d_resp_data,
-                .device_write, .device_address, .device_wdata, .device_mask,
-                .clint_enable, .clint_rdata, .uart_enable, .uart_rdata,
-                .mem_req_valid, .mem_req_ready, .mem_req_write, .mem_req_address, .mem_req_wdata,
-                .mem_req_mask, .mem_resp_valid, .mem_resp_data
-            );
-        end else begin : single_bus
-            CachedCrossbar crossbar (
-                .clk, .reset(system_reset),
-                .i_req_valid, .i_req_ready, .i_req_address, .i_resp_valid, .i_resp_data,
-                .d_req_valid, .d_req_ready, .d_req_write, .d_req_address, .d_req_wdata, .d_req_mask,
-                .d_resp_valid, .d_resp_data,
-                .device_write, .device_address, .device_wdata, .device_mask,
-                .clint_enable, .clint_rdata, .uart_enable, .uart_rdata,
-                .mem_req_valid, .mem_req_ready, .mem_req_write, .mem_req_address, .mem_req_wdata,
-                .mem_req_mask, .mem_resp_valid, .mem_resp_data
-            );
-        end
+        CachedCrossbar crossbar (
+            .clk, .reset(system_reset),
+            .i_req_valid, .i_req_ready, .i_req_address, .i_resp_valid, .i_resp_data,
+            .d_req_valid, .d_req_ready, .d_req_write, .d_req_address, .d_req_wdata, .d_req_mask,
+            .d_resp_valid, .d_resp_data,
+            .device_write, .device_address, .device_wdata, .device_mask,
+            .clint_enable, .clint_rdata, .uart_enable, .uart_rdata,
+            .mem_req_valid, .mem_req_ready, .mem_req_write, .mem_req_address, .mem_req_wdata,
+            .mem_req_mask, .mem_resp_valid, .mem_resp_data
+        );
     end
 
     CLINT clint (

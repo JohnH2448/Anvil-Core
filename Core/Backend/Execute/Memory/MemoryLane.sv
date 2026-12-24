@@ -22,7 +22,6 @@ module MemoryLane
 
     // Integer Forwarding Inputs
     input logic [31:0] forward_data [TOTAL_LANE_COUNT-1:0][EXECUTION_UNROLL:0], // used by all valid int forward points
-    input logic forward_ready [TOTAL_LANE_COUNT-1:0][EXECUTION_UNROLL:0], // tie all non iterative/memory points to 1 in top
     // Early word forward (ENABLE_EARLY_WORD_FORWARD): forward_early marks the
     // forward point whose word-load response is on early_data this cycle. The
     // response enters each operand at the last mux level (timing).
@@ -57,7 +56,6 @@ module MemoryLane
 
     // Result Broadcast
     output logic [31:0] result_data,
-    output logic [4:0] result_destination,
     output logic [AGE_WIDTH-1:0] result_age,
     output logic result_ready,
     // Valid final-slot instruction still waiting on its result. Older pending
@@ -72,8 +70,6 @@ module MemoryLane
     output logic [31:0] result_pc,
 
     // Register File Read Ports
-    output logic [4:0] reg_address_1,
-    output logic [4:0] reg_address_2,
     input logic [31:0] read_data_1,
     input logic [31:0] read_data_2,
 
@@ -118,7 +114,7 @@ module MemoryLane
     IssuerPacket_ issuer_payload [1:0];
     logic valid_payload [1:0];
     logic operand_present;
-    logic operand_stall, any_redirect, stage_2_flush;
+    logic any_redirect, stage_2_flush;
 
     always_comb begin
         any_redirect = 1'b0;
@@ -154,13 +150,10 @@ module MemoryLane
     // At unroll 1 the index field is ignored, so each source is a lane-select only.
     logic [31:0] forward_data_1;
     logic [31:0] forward_data_2;
-    logic forward_ready_1, forward_ready_2;
     logic forward_early_1, forward_early_2;
     always_comb begin
         forward_data_1 = 'x;
         forward_data_2 = 'x;
-        forward_ready_1 = 1'bx; // Unmatched is structurally impossible.
-        forward_ready_2 = 1'bx;
         forward_early_1 = 1'bx;
         forward_early_2 = 1'bx;
         for (int lane = 1; lane <= INTEGER_LANE_COUNT + MEMORY_LANE_COUNT; lane++) begin
@@ -168,28 +161,15 @@ module MemoryLane
                 if (issuer_payload[0].forward_lane_1 == LANE_WIDTH'(lane) &&
                     (EXECUTION_UNROLL == 1 || issuer_payload[0].forward_index_1 == UNROLL_WIDTH'(index))) begin
                     forward_data_1 = forward_data[lane][index];
-                    forward_ready_1 = forward_ready[lane][index];
                     forward_early_1 = forward_early[lane][index];
                 end
                 if (issuer_payload[0].forward_lane_2 == LANE_WIDTH'(lane) &&
                     (EXECUTION_UNROLL == 1 || issuer_payload[0].forward_index_2 == UNROLL_WIDTH'(index))) begin
                     forward_data_2 = forward_data[lane][index];
-                    forward_ready_2 = forward_ready[lane][index];
                     forward_early_2 = forward_early[lane][index];
                 end
             end
         end
-    end
-    always_comb begin
-        operand_stall =
-            (decoder_payload[0].common.rs1_valid &&
-             !issuer_payload[0].read_reg_file_1 &&
-             !(ENABLE_BYPASS && issuer_payload[0].use_bypass_1) &&
-             !forward_ready_1) ||
-            (decoder_payload[0].common.rs2_valid &&
-             !issuer_payload[0].read_reg_file_2 &&
-             !(ENABLE_BYPASS && issuer_payload[0].use_bypass_2) &&
-             !forward_ready_2);
     end
 
     // Bypass Data Selection
@@ -215,8 +195,6 @@ module MemoryLane
     logic [31:0] file_data_1;
     logic [31:0] file_data_2;
     always_comb begin
-        reg_address_1 = decoder_payload[0].common.rs1;
-        reg_address_2 = decoder_payload[0].common.rs2;
         file_data_1 = read_data_1;
         file_data_2 = read_data_2;
     end
@@ -281,7 +259,7 @@ module MemoryLane
     logic agu_fault;
     Slot agu;
     Slot slots [EXECUTION_UNROLL:1];
-    localparam bit FORMATTED = ENABLE_FORMATTED_LOADS && ENABLE_EARLY_WORD_FORWARD && ENABLE_EARLY_SUBWORD_FORWARD;
+    localparam bit FORMATTED = ENABLE_EARLY_WORD_FORWARD && ENABLE_EARLY_SUBWORD_FORWARD;
     // Slots hold the raw response word; loads are formatted (byte shift, sign or
     // zero extension) when a slot is read, from its registered offset, size and
     // sign_extend.
@@ -382,8 +360,8 @@ module MemoryLane
             updated[i] = slots[i];
             if (response_valid && pending && !older_pending[i]) begin
                 updated[i].done = 1'b1;
-                // Raw word, formatted at the slot's readers, or with
-                // ENABLE_FORMATTED_LOADS the early formatter's value.
+                // The early formatter's value where both early forwards exist, else
+                // the raw word, formatted at the slot's readers.
                 updated[i].data = FORMATTED ? early_data_out : response_data;
             end
         end
@@ -470,13 +448,11 @@ module MemoryLane
 
     Slot last;
     assign last = slots[EXECUTION_UNROLL];
-    // Operand waits are no longer formed here: Issue precomputes per-slot watch
-    // bits and BackendTop combines them with forward_ready. The equivalent local
-    // condition is operand_present && operand_stall.
+    // Operand waits are not formed here: Issue precomputes per-slot watch bits
+    // and BackendTop combines them with forward_ready.
     // Unfinished memory operation at the final slot, as a direct flop.
     assign iteration_stall_out = last.pending;
     assign result_data = load_format(last);
-    assign result_destination = last.rd;
     assign result_age = last.age;
     assign result_pending = last.pending;
     assign result_valid = last.valid && !last.canceled;

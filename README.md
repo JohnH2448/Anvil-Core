@@ -29,13 +29,12 @@ Core/                                    # Main RTL Folder
 │  │  ├─ Integer/                        # Integer Lanes
 │  │  │  ├─ ArithmaticUnit.sv            # ALU With Optional Same-Cycle Bypass Copies
 │  │  │  ├─ BranchUnit.sv                # Resolves Branches And Jumps, Raises Redirects
-│  │  │  ├─ Divider.sv                   # Auto-Pipelined Radix-2^N Divider
-│  │  │  ├─ DividerIterative.sv          # One Divide Step Reused, Skips Leading Zeros (Default)
+│  │  │  ├─ Divider.sv                   # One Divide Step Reused, Skips Leading Zeros
 │  │  │  ├─ IntegerLane.sv               # Unrolled Integer Lane With Forwarding Points
-│  │  │  └─ Multiplier.sv                # Pipelined Carry-Save Partial Wallace Multiplier
+│  │  │  └─ Multiplier.sv                # Two-Step Radix-4 Booth Multiplier, No DSPs
 │  │  ├─ Memory/                         # Memory Lanes
 │  │  │  ├─ LoadStoreUnit.sv             # In-Order Request Queue Onto The Data Bus
-│  │  │  ├─ LoadStoreUnitSplit.sv        # Same, With A Separate Store Port (Default)
+│  │  │  ├─ LoadStoreUnitSplit.sv        # Same, With A Separate Store Port (Default Cached)
 │  │  │  └─ MemoryLane.sv                # AGU Lane That Catches LSU Results In Flight
 │  │  └─ Serial/                         # Serial Lane
 │  │     └─ SerialLane.sv                # CSRs, Traps, Interrupts, MRET And Fences
@@ -64,7 +63,6 @@ Core/                                    # Main RTL Folder
 │  │  ├─ RAS.sv                          # Return Address Stack With Snapshot Repair
 │  │  ├─ SystemTrapPredecode.sv          # SYSTEM Encodings And CSR Whitelist
 │  │  ├─ Tage.sv                         # Tagged Geometric-History Direction Predictor
-│  │  ├─ TageFast.sv                     # Same Predictor, Shorter Lookup (Default)
 │  │  ├─ Top.sv                          # Fetch Top Level
 │  │  └─ program.hex                     # Default RAM Image
 │  └─ Top.sv                             # Frontend Top Level, Registered Backend Inputs
@@ -75,14 +73,11 @@ Core/                                    # Main RTL Folder
 │  ├─ Parameters.sv                      # Configurable Parameters
 │  └─ packages.f                         # Package Compile Order
 ├─ Peripherals/                          # System Peripheral Folder
-│  ├─ CachedCrossbar.sv                  # Arbitrates I$/D$ Onto The External Bus, Routes Devices
+│  ├─ CachedCrossbar.sv                  # I$/D$ Onto One Pipelined External Bus, Routes Devices
 │  ├─ CLINT.sv                           # Timer And Software Interrupts (ACLINT)
 │  ├─ Crossbar.sv                        # Routes Data And Fetch To RAM And Devices
-│  ├─ DCache.sv                          # Write-Through Data Cache With Store FIFO
-│  ├─ DCacheStream.sv                    # Two-Way, Critical Word First, Hits Under Refill (Default)
-│  ├─ ICache.sv                          # Read-Only Instruction Cache
-│  ├─ ICacheStream.sv                    # Next-Line Prefetch, Hits Under Prefetch (Default)
-│  ├─ PipelinedCrossbar.sv               # CachedCrossbar With Several Transactions In Flight (Default)
+│  ├─ DCache.sv                          # Two-Way Write-Through, Critical Word First, Hits Under Refill
+│  ├─ ICache.sv                          # Next-Line Prefetch, Hits Under Prefetch
 │  ├─ RAM.sv                             # Banked Dual-Port Instruction/Data RAM
 │  └─ UART.sv                            # 8N1 UART With Programmable Baud
 ├─ SystemTop.sv                          # System Top: Core, RAM Or Caches, CLINT And UART
@@ -90,7 +85,7 @@ Core/                                    # Main RTL Folder
 ```
 
 ## Performance
-Current Anvil-Core builds score 5.003 CoreMark/MHz and 1.642 Embench/MHz at 195 MHz. The following table details an older performance sweep across several useful configurations. Benchmarks use the compiler string GCC `-O3 -funroll-all-loops -finline-functions -finline-limit=1000 -fno-common -falign-functions=4 -falign-jumps=4 -falign-loops=4` and 10 iterations to facilitate speculation training.
+Current Anvil-Core builds score 5.221 CoreMark/MHz and 1.961 Embench/MHz at 199.2 MHz (11.8K LUTs, 7.5 BRAMs, no DSPs). The following table details an older performance sweep across several useful configurations. Benchmarks use the compiler string GCC `-O3 -funroll-all-loops -finline-functions -finline-limit=1000 -fno-common -falign-functions=4 -falign-jumps=4 -falign-loops=4` and 10 iterations to facilitate speculation training.
 
 | Configuration | Width | Cache (I/D) | PHT Size | CoreMark/MHz | IPC | MHz | CoreMark | LUTs | BRAMs |
 |---|---:|---|---:|---:|---:|---:|---:|---:|---:|

@@ -1,21 +1,11 @@
-// Tagged geometric-history conditional branch predictor (ENABLE_TAGE), a drop-in
-// for GShare: a PC-indexed base table plus tagged tables indexed with increasing
-// lengths of global history. The longest history whose tag matches provides the
-// direction.
+// Tage: tagged geometric-history conditional branch predictor (ENABLE_TAGE).
+// A base table plus TAGE_TABLES tagged tables of increasing history length, all
+// distributed RAM, read with the fetch request; one bank per halfword position.
 //
-// Timing:
-// - Request cycle: rows and expected tags are one XOR on the fetch request
-//   address (as GShare's block RAM row) and are registered.
-// - Response cycle: the distributed RAMs are read from those flops; tag compare
-//   and table selection finish per bank, then a slot-position select.
-// - Staging cycle: the direction is a flop.
-//
-// Training data: what a whole window shares (rows, tags, useful counts) waits in
-// a small window table; each branch carries only the window's number and its own
-// lookup result (META, in the pht_index field). The provider's counter is
-// re-read at training, so a branch recurring while others are in flight does not
-// train from a stale one. Stale or overwritten training data is only ever a
-// prediction hint, never a correctness issue.
+// The prediction is the longest match that is not a new, unproven entry, else
+// the base table: one flat priority select. The whole lookup is stored once per
+// fetch window; a branch carries its window number and slot, and everything
+// training needs is read back and derived when it trains.
 module Tage
     import Parameters::*;
     import DerivedParameters::*;
@@ -27,12 +17,13 @@ module Tage
 
     input Definitions::BranchInput_ branch_input [FETCH_WORDS*2-1:0],
     output Definitions::BranchOutput_ branch_output [FETCH_WORDS*2-1:0],
-    output logic [PHT_INDEX_W-1:0] branch_pht_index [FETCH_WORDS*2-1:0],
+    output logic [PREDICT_TAG_W-1:0] branch_pht_index [FETCH_WORDS*2-1:0],
 
     input logic [31:0] request_pc, // this cycle's fetch request
     input logic lookup_capture,    // the window requested last cycle enters staging
     input logic partial_capture,   // the staging window transfers leaving a partial
     input logic use_partial,       // slot 0 of the staging window is that partial
+    input logic [WINDOW_ID_W-1:0] accept_window, // number of the window entering staging
 
     // Training (registered in BackendTop, once per resolved conditional branch)
     input logic train_valid [BRU_LANE_COUNT-1:0],
@@ -42,11 +33,10 @@ module Tage
 );
     localparam int unsigned SLOTS = FETCH_WORDS * 2;
     localparam int unsigned TABLES = TAGE_TABLES;
-    localparam int unsigned POS_W = TAGE_POS_W;   // halfword position in its aligned group (bank)
+    localparam int unsigned POS_W = $clog2(SLOTS);  // halfword position in its aligned group (bank)
     localparam int unsigned ROW_W = $clog2(TAGE_ENTRIES) - POS_W;
     localparam int unsigned BASE_ROW_W = $clog2(TAGE_BASE_ENTRIES) - POS_W;
     localparam int unsigned TAG_W = TAGE_TAG_WIDTH;
-    localparam int unsigned WINDOW_W = TAGE_WINDOW_W;
     localparam int unsigned HISTORY_W = TAGE_HISTORY[TABLES-1];
 
     if ((SLOTS & (SLOTS - 1)) != 0 || TAGE_ENTRIES < 2 * SLOTS || (TAGE_ENTRIES & (TAGE_ENTRIES - 1)) != 0 ||
@@ -54,14 +44,6 @@ module Tage
     begin : bad_parameters
         $fatal(1, "Tage: table sizes and FETCH_WORDS must be powers of two, at least two rows per bank, TAGE_TAG_WIDTH >= 3 and above the position bits");
     end
-    // META = {window, wrapped, position, provider (one-hot, zero = base table),
-    //   direction (provider's), alternate (direction without the provider),
-    //   base_counter, predicted}. Plain vectors, not structs: Verilator 5.020
-    //   mishandled nested packed structs here.
-    if (PHT_INDEX_W != WINDOW_W + 1 + POS_W + TABLES + 5) begin : bad_meta_width
-        $fatal(1, "Tage: PHT_INDEX_W (%0d) does not match the metadata", PHT_INDEX_W);
-    end
-
     // XOR-fold of the newest `length` outcomes.
     function automatic logic [ROW_W-1:0] fold_row(input logic [HISTORY_W-1:0] history, input int unsigned length);
         fold_row = '0;
@@ -122,14 +104,17 @@ module Tage
     // does not match the group's own instruction at that position.
     logic [31:0] group;
     assign group = request_pc >> (POS_W + 1);
-    logic [TABLES-1:0][ROW_W-1:0] row;
+    logic [TABLES-1:0][ROW_W-1:0] row, row_next;
+    always_comb
+        for (int unsigned t = 0; t < TABLES; t++)
+            row_next[t] = ROW_W'(group) ^ ROW_W'(group >> (ROW_W - t)) ^ history_row[t];
     logic [TABLES-1:0][TAG_W-1:0] tag;     // expected tag of bank 0; bank b XORs b into the low bits
     logic [BASE_ROW_W-1:0] base_row;
     logic [POS_W-1:0] base_position;
     logic [SLOTS-1:0] wrapped;             // bank b holds a slot past the end of the group
     always_ff @(posedge clk) begin
         for (int unsigned t = 0; t < TABLES; t++) begin
-            row[t] <= ROW_W'(group) ^ ROW_W'(group >> (ROW_W - t)) ^ history_row[t];
+            row[t] <= row_next[t];
             tag[t] <= {(TAG_W - POS_W)'(group), POS_W'(0)} ^ history_tag[t];
         end
         base_row <= BASE_ROW_W'(group);
@@ -155,10 +140,13 @@ module Tage
 
     // Per-bank lookup results.
     logic [SLOTS-1:0][TABLES-1:0][1:0] bank_useful;
-    logic [SLOTS-1:0][TABLES+4:0] bank_result; // {provider, direction, alternate, base_counter, predicted}
+    logic [SLOTS-1:0][2*TABLES+2:0] bank_result; // {hit, direction, base_counter, predicted}
     for (genvar b = 0; b < SLOTS; b++) begin : bank
         logic [TABLES-1:0] hit;
         logic [TABLES-1:0][2:0] counter;
+        // Own copy of the row per bank (timing: one flop would drive every bank).
+        (* keep = "true" *) logic [TABLES-1:0][ROW_W-1:0] bank_row;
+        always_ff @(posedge clk) bank_row <= row_next;
         logic [1:0] base_counter;
         for (genvar t = 0; t < TABLES; t++) begin : tagged_table
             // Three memories: useful decay does not know the entry's tag, and
@@ -172,9 +160,9 @@ module Tage
                 counter_memory[r] = '0;
                 useful_memory[r] = '0;
             end
-            assign hit[t] = tag_memory[row[t]] == {1'b1, tag[t] ^ {wrapped[b], (TAG_W-1)'(b)}};
-            assign counter[t] = counter_memory[row[t]];
-            assign bank_useful[b][t] = useful_memory[row[t]];
+            assign hit[t] = tag_memory[bank_row[t]] == {1'b1, tag[t] ^ {wrapped[b], (TAG_W-1)'(b)}};
+            assign counter[t] = counter_memory[bank_row[t]];
+            assign bank_useful[b][t] = useful_memory[bank_row[t]];
             for (genvar l = 0; l < BRU_LANE_COUNT; l++) begin : train_read
                 assign stored_counter[l][t][b] = counter_memory[train_row[l][t]];
             end
@@ -194,45 +182,51 @@ module Tage
             if (base_write_valid && base_write_position == POS_W'(b))
                 base_memory[base_write_row] <= base_write_value;
 
-        // Longest match provides. A newly allocated provider (weak counter, not
-        // yet useful) defers to the alternate for the prediction.
-        logic [TABLES-1:0] provider;
-        logic direction, alternate, unproven;
+        // The longest proven match predicts. confident/direction are one level
+        // behind the RAMs; the select is flat over them.
+        logic [TABLES-1:0] confident, direction, select;
+        logic predicted;
         always_comb begin
-            provider = '0;
-            direction = base_counter[1];
-            alternate = base_counter[1];
-            unproven = 1'b0;
-            for (int unsigned t = 0; t < TABLES; t++)
-                if (hit[t]) begin
-                    provider = TABLES'(1) << t;
-                    alternate = direction;
-                    direction = counter[t][2];
-                    unproven = bank_useful[b][t] == 2'd0 && (counter[t] == 3'd3 || counter[t] == 3'd4);
-                end
+            for (int unsigned t = 0; t < TABLES; t++) begin
+                direction[t] = counter[t][2];
+                confident[t] = hit[t] && !(bank_useful[b][t] == 2'd0 && (counter[t] == 3'd3 || counter[t] == 3'd4));
+            end
+            predicted = base_counter[1] && confident == '0;
+            for (int unsigned t = 0; t < TABLES; t++) begin
+                select[t] = confident[t] && (confident >> (t + 1)) == '0;
+                predicted |= select[t] && direction[t];
+            end
         end
-        assign bank_result[b] = {provider, direction, alternate, base_counter, unproven ? alternate : direction};
+        assign bank_result[b] = {hit, direction, base_counter, predicted};
     end
 
     // ------------------------------------------------------------ Window table
-    // One entry per window entering staging, numbered round robin. Deep enough
-    // for every window that can hold an unresolved branch (DerivedParameters).
-    localparam int unsigned WINDOW_BITS = TABLES * (ROW_W + TAG_W) + BASE_ROW_W + SLOTS * TABLES * 2;
-    (* ram_style = "distributed" *) logic [WINDOW_BITS-1:0] window_memory [1 << WINDOW_W];
-    logic [WINDOW_W-1:0] window;
+    // One entry per window entering staging, by its number.
+    localparam int unsigned RESULT_W = 2*TABLES + 3;
+    localparam int unsigned WINDOW_BITS = TABLES * (ROW_W + TAG_W) + BASE_ROW_W + POS_W + SLOTS * TABLES * 2;
+    (* ram_style = "distributed" *) logic [WINDOW_BITS-1:0] window_memory [1 << WINDOW_ID_W];
+    always_ff @(posedge clk)
+        if (lookup_capture) window_memory[accept_window] <= {row, tag, base_row, base_position, bank_useful};
+    // The results end the lookup path, so they are registered and written a cycle
+    // later (timing). They are read back much later, when a branch trains.
+    (* ram_style = "distributed" *) logic [SLOTS*RESULT_W-1:0] result_memory [1 << WINDOW_ID_W];
+    logic [SLOTS-1:0][RESULT_W-1:0] result_q;
+    logic [WINDOW_ID_W-1:0] result_window_q;
+    logic result_write_q;
     always_ff @(posedge clk) begin
-        if (lookup_capture) window_memory[window] <= {row, tag, base_row, bank_useful};
-        if (reset_reg) window <= '0;
-        else if (lookup_capture) window <= window + 1'b1;
+        result_write_q <= lookup_capture;
+        result_window_q <= accept_window;
+        result_q <= bank_result;
+        if (result_write_q) result_memory[result_window_q] <= result_q;
     end
 
     // ------------------------------------------------------------ Staging
-    logic [PHT_INDEX_W-1:0] early [SLOTS], partial;
+    logic early [SLOTS], partial; // predicted direction per slot
     for (genvar i = 0; i < SLOTS; i++) begin : slot
         logic [POS_W-1:0] position;
         assign position = base_position + POS_W'(i);
         always_ff @(posedge clk)
-            if (lookup_capture) early[i] <= {window, wrapped[position], position, bank_result[position]};
+            if (lookup_capture) early[i] <= bank_result[position][0];
     end
     // A slot-0 partial has the PC of the previous window's last slot.
     always_ff @(posedge clk)
@@ -250,14 +244,14 @@ module Tage
     always_comb
         for (int unsigned i = 0; i < SLOTS; i++) begin
             logic jump;
-            branch_pht_index[i] = i == 0 && use_partial ? partial : early[i];
+            branch_pht_index[i] = {i == 0 && use_partial, POS_W'(i)};
             // JAL is opcode bit 3; C.J/C.JAL have funct3[2] (bit 14) clear.
             jump = branch_input[i].bp_compressed ? !branch_input[i].bp_instruction[14]
                                                  : branch_input[i].bp_instruction[3];
             branch_output[i].bp_redirect_pc = target_pc[i];
             branch_output[i].bp_target_wrapped = target_wrapped[i];
             branch_output[i].bp_valid = branch_input[i].bp_branch;
-            branch_output[i].bp_taken = branch_input[i].bp_branch && (jump || branch_pht_index[i][0]);
+            branch_output[i].bp_taken = branch_input[i].bp_branch && (jump || (i == 0 && use_partial ? partial : early[i]));
         end
 
     // ------------------------------------------------------------ Training
@@ -280,20 +274,50 @@ module Tage
     logic train_wrapped [BRU_LANE_COUNT];
     for (genvar i = 0; i < BRU_LANE_COUNT; i++) begin : train_lane
         logic taken;
-        logic [SLOTS-1:0][TABLES-1:0][1:0] window_useful;
         logic [TABLES-1:0][1:0] useful;
         logic [TABLES-1:0] provider, longer, free, allocate;
         logic [1:0] base_counter;
         logic direction, alternate, predicted, mispredict;
+        logic [TABLES-1:0] hits, directions;
+        // A partial was looked up as the last slot of the window before.
+        logic from_previous, carried_predicted;
+        logic [WINDOW_ID_W-1:0] carried_window, lookup_window;
+        logic [POS_W-1:0] carried_slot, lookup_position, start_position;
+        logic [1:0] carried_base;
+        logic [TABLES-1:0][ROW_W-1:0] stored_row;
+        logic [TABLES-1:0][TAG_W-1:0] stored_tag;
+        logic [BASE_ROW_W-1:0] stored_base_row;
+        logic [SLOTS-1:0][TABLES-1:0][1:0] stored_useful;
+        logic [SLOTS-1:0][RESULT_W-1:0] stored_result;
+        assign {carried_window, from_previous, carried_slot} = train_pht[i];
+        assign lookup_window = carried_window - WINDOW_ID_W'(from_previous);
+        assign {stored_row, stored_tag, stored_base_row, start_position, stored_useful} = window_memory[lookup_window];
+        assign stored_result = result_memory[lookup_window];
+        assign lookup_position = start_position + (from_previous ? POS_W'(SLOTS - 1) : carried_slot);
+        assign {hits, directions, carried_base, carried_predicted} = stored_result[lookup_position];
         always_ff @(posedge clk) begin
             lane_valid[i] <= valid[i] && !reset_reg;
             taken <= train_taken[i];
-            {train_row[i], train_tag[i], train_base_row[i], window_useful} <=
-                window_memory[train_pht[i][PHT_INDEX_W-1 -: WINDOW_W]];
-            {train_wrapped[i], train_position[i], provider, direction, alternate, base_counter, predicted} <=
-                train_pht[i][PHT_INDEX_W-WINDOW_W-1:0];
+            train_row[i] <= stored_row;
+            train_tag[i] <= stored_tag;
+            train_base_row[i] <= stored_base_row;
+            useful <= stored_useful[lookup_position];
+            train_wrapped[i] <= lookup_position < start_position;
+            train_position[i] <= lookup_position;
+            base_counter <= carried_base;
+            predicted <= carried_predicted;
+            // Longest match provides; alternate is the direction without it.
+            provider <= '0;
+            direction <= carried_base[1];
+            alternate <= carried_base[1];
+            for (int unsigned t = 0; t < TABLES; t++)
+                if (hits[t]) begin
+                    provider <= TABLES'(1) << t;
+                    direction <= directions[t];
+                    alternate <= carried_base[1];
+                    for (int unsigned u = 0; u < t; u++) if (hits[u]) alternate <= directions[u];
+                end
         end
-        assign useful = window_useful[train_position[i]];
         assign mispredict = predicted != taken;
         assign train_base_value[i] = bump2(base_counter, taken);
         for (genvar t = 0; t < TABLES; t++) begin : table_request

@@ -56,7 +56,6 @@ module SerialLane
     input logic stall,
 
     // Register File Read Port (rs1 only)
-    output logic [4:0] reg_address_1,
     input logic [31:0] read_data_1,
 
     // Retirement from BackendTop's writeback logic.
@@ -66,7 +65,8 @@ module SerialLane
     // retire_count: final-slot instructions that retire if the edge fires.
     // retire_older: those of them older than this lane's instruction.
     input logic retire_edge, retire_self,
-    input logic [RETIRE_WIDTH-1:0] retire_count, retire_older,
+    input logic [RETIRE_WIDTH-1:0] retire_count,
+    input logic older_trap, // an older final-slot instruction traps: this one is killed
     // Older group members counted at issue (aligned with the issue packet).
     // For an instruction that retires, every older valid member retires too,
     // so the count carried to the final slot equals retire_older there, from
@@ -112,7 +112,6 @@ module SerialLane
 
     // Result Broadcast (final slot)
     output logic [31:0] result_data,
-    output logic [4:0] result_destination,
     output logic [AGE_WIDTH-1:0] result_age,
     output logic result_ready,
     output logic result_pending,
@@ -169,7 +168,6 @@ module SerialLane
     end
 
     // rs1 is always an RF read; an unused rs1 (immediate form, x0) reads zero.
-    assign reg_address_1 = decoder_payload[0].common.rs1;
     always_ff @(posedge clk) begin
         if (!stall) begin
             operand[1] <= decoder_payload[0].common.rs1_valid ? read_data_1 : '0;
@@ -249,58 +247,45 @@ module SerialLane
     // edge's count; the architectural minstret is instret_counter + retire_q,
     // so the counter's own update sees registered inputs only.
     logic [RETIRE_WIDTH-1:0] retire_q;
+
+    // Every CSR access holds the final slot for one stall cycle (csr_wait_q), and
+    // the value read in that cycle is registered (csr_read_q): it supplies rd and
+    // the set/clear write (timing: the CSR select, which also reaches the CLINT's
+    // mtime, ends in a flop instead of the register file's write port).
+    //
+    // A minstret access must see every older instruction retired, including the
+    // older members of its own group, which leave on the same edge as it does.
+    // On the wait edge retire_q drains and those members are counted early, and
+    // the read takes the counter's next value. older_counted takes them out of
+    // the group's own count when it leaves. An older member that traps is not
+    // counted (it kills this access); one still pending cannot trap (memory
+    // faults are known from the AGU).
+    // csr_wait_q is a flop (the iteration stall stays a bare flop): set as a CSR
+    // access enters the final slot, cleared by any stalled cycle. A squashed
+    // entrant only costs a cycle.
+    logic csr_wait_q, older_counted_q;
+    wire count_older = csr_wait_q && !older_trap;
+    wire older_counted = count_older || older_counted_q;
+    always_ff @(posedge clk) begin
+        if (reset_active || trap_flush) csr_wait_q <= 1'b0;
+        else if (!stall) csr_wait_q <= valid_payload[LAST_EXECUTION_STAGE-1] &&
+            decoder_payload[LAST_EXECUTION_STAGE-1].common.capability == CAP_CSR;
+        else csr_wait_q <= 1'b0;
+        older_counted_q <= !reset_active && !retire_edge && older_counted;
+    end
     // Kept separate so synthesis selects after the adder: the late write value
     // then only passes a mux, instead of entering the increment's carry chain.
     (* keep = "true" *) logic [63:0] instret_increment;
-    assign instret_increment = instret_counter + 64'(retire_q);
-
-    // minstret as seen by this instruction: every older instruction retires
-    // before it, including older members of its own group, which retire on
-    // the same edge and are not in instret_counter yet.
-    logic [63:0] instret_view;
-    // Carry-select (timing): the upper bits are incremented from flops in
-    // parallel with the small low add that takes the late retire_older; the
-    // low carry only selects. retire_q + retire_older <= 2 * WRITERS, far below
-    // 2**9, so at most one carry leaves the low part.
-    localparam int unsigned VIEW_LOW = 9;
-    logic [VIEW_LOW:0] view_low;
-    logic [63-VIEW_LOW:0] view_high;
-    // keep: stops synthesis re-merging the select into a ripple with the late
-    // low carry as carry-in.
-    (* keep = "true" *) logic [63-VIEW_LOW:0] view_high_plus;
-    assign view_low = {1'b0, instret_counter[VIEW_LOW-1:0]} + (VIEW_LOW+1)'(retire_q) + (VIEW_LOW+1)'(carried_older);
-    assign view_high = instret_counter[63:VIEW_LOW];
-    assign view_high_plus = view_high + 1'b1;
-    assign instret_view = {view_low[VIEW_LOW] ? view_high_plus : view_high, view_low[VIEW_LOW-1:0]};
-
-    // minstret read (timing): a MINSTRET/MINSTRETH access holds the final slot
-    // for one stall cycle, and its CSR read comes from instret_view_q, the view
-    // registered on that cycle. Nothing retires on a stalled edge (retire_q
-    // drains into instret_counter, older_pipe holds), so the registered view
-    // equals the live one when the read is used. Keeps the view adder and
-    // carry select off the RF write-data path.
-    // view_wait_q is a flop (the iteration stall stays a bare flop): set as a
-    // counter access enters the final slot, cleared by any stalled cycle. A
-    // squashed entrant only costs a cycle.
-    logic [63:0] instret_view_q;
-    logic view_wait_q;
-    always_ff @(posedge clk) begin
-        instret_view_q <= instret_view;
-        if (reset_active || trap_flush) view_wait_q <= 1'b0;
-        else if (!stall) view_wait_q <= valid_payload[LAST_EXECUTION_STAGE-1] &&
-            (decoder_payload[LAST_EXECUTION_STAGE-1].csr.index == MINSTRET_R ||
-             decoder_payload[LAST_EXECUTION_STAGE-1].csr.index == MINSTRETH_R);
-        else view_wait_q <= 1'b0;
-    end
+    assign instret_increment = instret_counter + 64'((RETIRE_WIDTH+1)'(retire_q) +
+        (count_older ? (RETIRE_WIDTH+1)'(carried_older) : '0));
 
     // CSR select and write source, precomputed from the stage before the
     // final slot (static payload; the CSR execute stage is otherwise empty).
     // They follow the payload exactly: captured on the same !stall edges that
     // shift decoder_payload/operand into the final slot. csr_sel is one-hot
     // on the final slot's csr.index (all zero for a non-CSR op, whose index
-    // is 'x: the if-compares leave it zero, as the old case did). CSR values
-    // are still read live in the final slot, so writes and counters are
-    // unaffected.
+    // is 'x: the if-compares leave it zero). CSR values
+    // are read in the final slot, in the access's wait cycle.
     localparam int unsigned CSR_SLOTS = 2 ** $bits(CSR_R);
     logic [CSR_SLOTS-1:0] csr_sel;
     logic [31:0] csr_source;
@@ -317,7 +302,8 @@ module SerialLane
     end
 
     // One-hot AND-OR read: no index decode in the final slot.
-    logic [31:0] csr_read, csr_write;
+    logic [31:0] csr_read, csr_read_q, csr_write;
+    always_ff @(posedge clk) csr_read_q <= csr_read;
     always_comb begin
         logic [31:0] mstatus_read;
         mstatus_read = '0;
@@ -332,9 +318,9 @@ module SerialLane
             ({32{csr_sel[MIE_R]}} & spread(mie_bits)) |
             ({32{csr_sel[MCYCLE_R]}} & cycle_counter[31:0]) |
             ({32{csr_sel[MCYCLEH_R]}} & cycle_counter[63:32]) |
-            // Registered view (see view_wait_q): read after its one stall cycle.
-            ({32{csr_sel[MINSTRET_R]}} & instret_view_q[31:0]) |
-            ({32{csr_sel[MINSTRETH_R]}} & instret_view_q[63:32]) |
+            // Exact in the access's wait cycle (see csr_wait_q).
+            ({32{csr_sel[MINSTRET_R]}} & instret_increment[31:0]) |
+            ({32{csr_sel[MINSTRETH_R]}} & instret_increment[63:32]) |
             ({32{csr_sel[MSCRATCH_R]}} & mscratch_value) |
             ({32{csr_sel[MEPC_R]}} & {mepc_value, 1'b0}) |
             ({32{csr_sel[MCAUSE_R]}} & mcause_value) |
@@ -344,8 +330,8 @@ module SerialLane
         csr_write = 'x;
         unique case (last.csr.operation)
             CSR_RW: csr_write = csr_source;
-            CSR_RS: csr_write = csr_read | csr_source;
-            CSR_RC: csr_write = csr_read & ~csr_source;
+            CSR_RS: csr_write = csr_read_q | csr_source;
+            CSR_RC: csr_write = csr_read_q & ~csr_source;
             CSR_NONE: ;
         endcase
     end
@@ -519,16 +505,11 @@ module SerialLane
     //   written value (riscv-tests instret_overflow). Older members of the
     //   group count before the write lands; younger members count after it.
     //   For mcycle the write replaces that cycle's increment.
-    logic [63:0] instret_base;
-    logic [RETIRE_WIDTH-1:0] retire_after;
-    always_comb begin
-        // Older retirements, then the write (self not counted), then the
-        // younger survivors.
-        instret_base = instret_view;
-        if (writes(MINSTRET_R)) instret_base[31:0] = csr_write;
-        if (writes(MINSTRETH_R)) instret_base[63:32] = csr_write;
-        retire_after = retire_count - carried_older - RETIRE_WIDTH'(1);
-    end
+    wire write_instret = writes(MINSTRET_R) || writes(MINSTRETH_R);
+    // This edge's retirements still to be counted: without the older members
+    // already added, and without a writing instruction itself.
+    wire [RETIRE_WIDTH-1:0] retire_uncounted = retire_count -
+        (older_counted ? carried_older : '0) - RETIRE_WIDTH'(write_instret);
     always_ff @(posedge clk) begin
         if (reset_active) begin
             cycle_counter <= '0;
@@ -538,24 +519,22 @@ module SerialLane
             if (writes(MCYCLE_R)) cycle_counter[31:0] <= csr_write;
             else if (writes(MCYCLEH_R)) cycle_counter[63:32] <= csr_write;
             else cycle_counter <= cycle_counter + 64'd1;
-            if (writes(MINSTRET_R) || writes(MINSTRETH_R)) begin
-                // The written value (pending older retirements are in the view),
-                // then the younger survivors one cycle late.
-                instret_counter <= instret_base;
-                retire_q <= retire_after;
-            end else begin
-                instret_counter <= instret_increment;
-                retire_q <= retire_edge ? retire_count : '0;
-            end
+            // retire_q is zero on a write (drained by the stall cycle), so the
+            // half that is not written keeps its value through the increment.
+            instret_counter <= instret_increment;
+            if (writes(MINSTRET_R)) instret_counter[31:0] <= csr_write;
+            if (writes(MINSTRETH_R)) instret_counter[63:32] <= csr_write;
+            retire_q <= retire_edge ? retire_uncounted : '0;
         end
     end
 
-    assign iteration_stall_out = view_wait_q;
-    assign result_pending = 1'b0;
+    assign iteration_stall_out = csr_wait_q;
+    // Pending during a CSR access's wait cycle, so a younger member's trap
+    // cannot retire the group before the read is ready (a trap overrides stall).
+    assign result_pending = csr_wait_q;
     assign result_valid = valid_payload[LAST_EXECUTION_STAGE];
-    assign result_destination = last.common.rd;
     assign result_age = issuer_payload[LAST_EXECUTION_STAGE].input_age;
-    assign result_data = csr_read;
+    assign result_data = csr_read_q;
     // read_enable is legality-qualified (trapped packets never write rd).
     assign result_ready = valid_payload[LAST_EXECUTION_STAGE] && last.csr.read_enable && last.common.rd_valid;
     // system.operation is legality-qualified, so a trapped packet is never MRET.
@@ -566,12 +545,15 @@ module SerialLane
     // hold one cycle while the FENCE is still a stage early (accepted extra
     // stall cycle). No serial trap can sit behind a FENCE (Decode waits for
     // recovery after one), so the superset never blocks another serial trap.
+    // With EXECUTION_UNROLL = 1 the stage before is the AGU's: a load beside a
+    // FENCE held there would resend itself and keep the LSU busy forever, so
+    // there the FENCE must advance first.
     always_ff @(posedge clk) begin
         if (reset_active || trap_flush) fence_hold <= 1'b0;
         else fence_hold <=
             (valid_payload[LAST_EXECUTION_STAGE] &&
              last.system.operation inside {SYS_FENCE, SYS_FENCE_I}) ||
-            (valid_payload[LAST_EXECUTION_STAGE-1] &&
+            (valid_payload[LAST_EXECUTION_STAGE-1] && (EXECUTION_UNROLL >= 2 || !stall) &&
              decoder_payload[LAST_EXECUTION_STAGE-1].system.operation inside {SYS_FENCE, SYS_FENCE_I});
     end
     assign result_fence_i = valid_payload[LAST_EXECUTION_STAGE] &&

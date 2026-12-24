@@ -25,13 +25,11 @@ module DecoderSlice
     input fetch_pc_t pc,
     input logic is_compressed,
     input logic predicted_taken,
-    input logic [PHT_INDEX_W-1:0] pht_index, // GShare index (0 when off)
-    input logic [RAS_TARGET_W-1:0] ras_target, // RAS predicted return target (0 when off)
-    input logic [RAS_SNAP_W-1:0] ras_snap, // RAS repair snapshot (0 when off)
+    input logic [PREDICT_TAG_W-1:0] pht_index, // GShare index (0 when off)
+    input logic [WINDOW_ID_W-1:0] window, // fetch window number
 
     // Output Packet
-    output DecoderPacket_ packet,
-    output LaneType_ lane_type
+    output DecoderPacket_ packet
 
 );
 
@@ -152,15 +150,6 @@ module DecoderSlice
     // lane only has to raise the trap at writeback.
     assign packet.common.capability = trap != NONE ?
         CAP_SYSTEM : capability_in;
-    always_comb begin
-        lane_type = INTEGER;
-        case (packet.common.capability)
-            CAP_MEMORY, CAP_ATOMIC: lane_type = MEMORY;
-            CAP_FP_F, CAP_FP_CONVERT: lane_type = FLOATING;
-            CAP_SYSTEM, CAP_CSR: lane_type = SERIAL;
-            default: ;
-        endcase
-    end
 
     // alu.operation
     always_comb begin
@@ -209,16 +198,14 @@ module DecoderSlice
     assign packet.bru.is_compressed = is_compressed;
     assign packet.bru.predicted_taken = predicted_taken;
     assign packet.bru.pht_index = pht_index;
-    assign packet.bru.ras_snap = ras_snap;
+    assign packet.bru.window = window;
     // A predicted return is correct only when its offset is zero and rs1 equals
-    // the RAS target. Returns (ret, c.jr ra) always have a zero offset; any
+    // the RAS target (read from the window table at operand select). Returns (ret, c.jr ra) always have a zero offset; any
     // other predicted JALR redirects. The zero check uses raw bits, not the
     // decoded immediate: C.JR/C.JALR have no offset, a JALR's is [31:20].
     if (ENABLE_RAS) begin : ras_check
-        assign packet.bru.ras_rs1 = 32'(ras_target);
         assign packet.bru.ras_imm_zero = is_compressed || instruction[31:20] == '0;
     end else begin : no_ras_check
-        assign packet.bru.ras_rs1 = '0;
         assign packet.bru.ras_imm_zero = 1'b1;
     end
 

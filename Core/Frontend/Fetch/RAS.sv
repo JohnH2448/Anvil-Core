@@ -49,7 +49,7 @@ module RAS
     input logic stage_transfer,
     input logic stage_keep [FETCH_SLOTS-1:0],
     input logic prediction_valid,
-    // ENABLE_FAST_FETCH: PC + 2*(i+1) of the staging window, and whether its
+    // PC + 2*(i+1) of the staging window, and whether its
     // slot 0 completes the previous window's last halfword.
     input logic use_partial,
     input fetch_pc_t next_pc [FETCH_SLOTS:0],
@@ -143,9 +143,7 @@ module RAS
     fetch_pc_t staged_value;
     fetch_pc_t slot_next [FETCH_SLOTS];
     for (genvar i = 0; i < FETCH_SLOTS; i++) begin : staged_sums
-        if (ENABLE_FAST_FETCH) assign slot_next[i] = branch_input[i].bp_compressed || (i == 0 && use_partial) ? next_pc[i] : next_pc[i+1];
-        else assign slot_next[i] = fetch_pc_t'(32'(branch_input[i].bp_pc) +
-            (branch_input[i].bp_compressed ? 32'd2 : 32'd4));
+        assign slot_next[i] = branch_input[i].bp_compressed || (i == 0 && use_partial) ? next_pc[i] : next_pc[i+1];
     end
     always_comb begin
         logic done;

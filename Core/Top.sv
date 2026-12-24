@@ -9,7 +9,7 @@ module CoreTop
     // One request per cycle, response next cycle; fetch_valid low = not served.
     output logic fetch_request,
     output logic [31:0] fetch_address,
-    // ENABLE_FAST_FETCH: I$ row after fetch_address's, and the I$'s stored
+    // I$ row after fetch_address's, and the I$'s stored
     // {branch, compressed} per halfword.
     output logic [31:0] fetch_row_next,
     input logic [FETCH_WORDS*2-1:0][1:0] fetch_predecode,
@@ -69,6 +69,8 @@ module CoreTop
     logic train_valid [BRU_LANE_COUNT-1:0], train_taken [BRU_LANE_COUNT-1:0];
     logic [AGE_WIDTH-1:0] train_age [BRU_LANE_COUNT-1:0];
     logic [PHT_INDEX_W-1:0] train_pht [BRU_LANE_COUNT-1:0];
+    fetch_pc_t return_target [TOTAL_LANE_COUNT-1:0]; // RAS state per lane packet, from the window table
+    logic [RAS_SNAP_W-1:0] return_snapshot [TOTAL_LANE_COUNT-1:0];
     logic [RAS_RESTORE_W-1:0] redirect_ras; // RAS repair, with the registered redirect
 
     assign fence_i = redirect_fence;
@@ -77,7 +79,7 @@ module CoreTop
         .clk, .reset,
         .fetch_request, .fetch_address, .fetch_row_next, .fetch_predecode, .fetch_data, .fetch_valid, .fetch_replay, .fetch_replay_pc, .stall,
         .redirect_fetch, .redirect_taken, .redirect_pc, .redirect_row_next, .redirect_fault, .redirect_slot, .redirect_advanced, .redirect_trap, .redirect_fence, .interrupt_request,
-        .train_valid, .train_taken, .train_age, .train_pht, .redirect_ras,
+        .train_valid, .train_taken, .train_age, .train_pht, .redirect_ras, .return_target, .return_snapshot,
         .decoder_packet, .issuer_packet, .accept_vector, .watch, .slot_rs1, .slot_rs2, .slot_rd
     );
 
@@ -85,7 +87,7 @@ module CoreTop
         .clk, .reset, .external_stall(1'b0), .memory_busy, .stall,
         .decoder_packet, .issuer_packet, .accept_vector, .watch, .slot_rs1, .slot_rs2, .slot_rd,
         .redirect_fetch, .redirect_taken, .redirect_pc, .redirect_row_next, .redirect_slot, .redirect_advanced, .redirect_trap, .redirect_fence, .result_trap(), .trap(),
-        .train_valid, .train_taken, .train_age, .train_pht, .redirect_ras,
+        .train_valid, .train_taken, .train_age, .train_pht, .redirect_ras, .return_target, .return_snapshot,
         .interrupt, .interrupt_type, .interrupt_request, .time_value, .timer_pending, .software_pending,
         .request_valid, .request_write, .request_direct, .request_store, .request_write_address,
         .request_direct_address, .response_miss, .request_address, .request_data,

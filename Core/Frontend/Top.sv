@@ -13,7 +13,7 @@ module FrontendTop
     // re-requests the same address.
     output logic fetch_request,
     output logic [31:0] fetch_address,
-    // ENABLE_FAST_FETCH: I$ row after fetch_address's, and the I$'s stored
+    // I$ row after fetch_address's, and the I$'s stored
     // {branch, compressed} per halfword.
     output logic [31:0] fetch_row_next,
     input logic [FETCH_WORDS*2-1:0][1:0] fetch_predecode,
@@ -43,6 +43,9 @@ module FrontendTop
     input logic train_taken [BRU_LANE_COUNT-1:0],
     input logic [AGE_WIDTH-1:0] train_age [BRU_LANE_COUNT-1:0],
     input logic [PHT_INDEX_W-1:0] train_pht [BRU_LANE_COUNT-1:0],
+    // RAS state of each operand-stage packet's fetch window (BRU lanes).
+    output fetch_pc_t return_target [TOTAL_LANE_COUNT-1:0],
+    output logic [RAS_SNAP_W-1:0] return_snapshot [TOTAL_LANE_COUNT-1:0],
     // RAS repair: {enable, pop, snapshot} with the registered branch redirect.
     input logic [RAS_RESTORE_W-1:0] redirect_ras,
 
@@ -106,13 +109,15 @@ module FrontendTop
     logic serve_valid_reg [ISSUE_WIDTH-1:0];
     logic serve_c_reg [ISSUE_WIDTH-1:0];
     logic serve_taken_reg [ISSUE_WIDTH-1:0];
-    logic [PHT_INDEX_W-1:0] serve_pht_reg [ISSUE_WIDTH-1:0];
-    logic [RAS_TARGET_W-1:0] serve_ras_reg [ISSUE_WIDTH-1:0];
-    logic [RAS_SNAP_W-1:0] serve_snap_reg [ISSUE_WIDTH-1:0];
-    logic serve_branch_reg [ISSUE_WIDTH-1:0];
+    logic [PREDICT_TAG_W-1:0] serve_pht_reg [ISSUE_WIDTH-1:0];
+    logic [WINDOW_ID_W-1:0] serve_window_reg [ISSUE_WIDTH-1:0];
     logic [$clog2(ISSUE_WIDTH+1)-1:0] serve_normal_count;
 
+    logic [WINDOW_ID_W-1:0] branch_window [TOTAL_LANE_COUNT-1:0];
+    always_comb foreach (branch_window[l]) branch_window[l] = decoder_packet[l].bru.window;
+
     FetchTop fetch (
+        .branch_window, .return_target, .return_snapshot,
         .clk(clk),
         .reset(reset),
         .fetch_request, .fetch_address, .fetch_row_next, .fetch_predecode, .fetch_data, .fetch_valid, .fetch_replay, .fetch_replay_pc,
@@ -143,9 +148,7 @@ module FrontendTop
         .serve_c_reg(serve_c_reg),
         .serve_taken_reg(serve_taken_reg),
         .serve_pht_reg(serve_pht_reg),
-        .serve_ras_reg(serve_ras_reg),
-        .serve_snap_reg(serve_snap_reg),
-        .serve_branch_reg(serve_branch_reg),
+        .serve_window_reg(serve_window_reg),
         .train_valid, .train_taken, .train_age, .train_pht, .redirect_ras,
         .stall(stall),
         .serve_normal_count(serve_normal_count)
@@ -181,9 +184,7 @@ module FrontendTop
         .serve_c_reg(serve_c_reg),
         .serve_taken_reg(serve_taken_reg),
         .serve_pht_reg(serve_pht_reg),
-        .serve_ras_reg(serve_ras_reg),
-        .serve_snap_reg(serve_snap_reg),
-        .serve_branch_reg(serve_branch_reg),
+        .serve_window_reg(serve_window_reg),
         .serve_normal_count(serve_normal_count),
         .decoder_packet(dispatch_packet),
         .issuer_packet(dispatch_issuer),

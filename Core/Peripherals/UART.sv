@@ -4,7 +4,7 @@
 //   0x04  TX_BUSY   R    1 from the TX_DATA write through the stop bit
 //   0x08  RX_DATA   R    last received byte (reading clears RX_READY)
 //   0x0C  RX_READY  R    a received byte is waiting (a new byte overwrites)
-//   0x10  BAUD_DIV  R/W  clock cycles per bit (>= 2; full-word write)
+//   0x10  BAUD_DIV  R/W  clock cycles per bit (2 .. 2^20-1; full-word write)
 // Offsets 5-7 read undefined and ignore writes. Only address[4:2] is decoded,
 // so the registers alias across the UART region.
 //
@@ -50,17 +50,18 @@ module UART
     logic reset_active;
     assign reset_active = reset || reset_reg;
 
-    localparam logic [31:0] RESET_BAUD_DIV = 32'd16;
+    localparam int unsigned BAUD_W = 20; // 300 baud up to 314 MHz
+    localparam logic [BAUD_W-1:0] RESET_BAUD_DIV = 16;
 
     logic [7:0] tx_data;
     logic [7:0] rx_data;
     logic tx_busy;
     logic rx_ready;
-    logic [31:0] baud_div;
+    logic [BAUD_W-1:0] baud_div;
     // Tick thresholds, registered from baud_div (timing: keeps the -1
     // subtracts and the half select out of the tick compares). They lag a
     // BAUD_DIV write by one cycle; the >= compares tolerate any change.
-    logic [31:0] full_limit, rx_half_limit;
+    logic [BAUD_W-1:0] full_limit, rx_half_limit;
     always_ff @(posedge clk) begin
         full_limit <= baud_div - 1;
         rx_half_limit <= (baud_div >> 1) - 1;
@@ -90,7 +91,7 @@ module UART
             3'b001: rdata = {31'b0, tx_busy};
             3'b010: rdata = {24'b0, rx_data};
             3'b011: rdata = {31'b0, rx_ready};
-            3'b100: rdata = baud_div;
+            3'b100: rdata = 32'(baud_div);
             default: rdata = 'x;
         endcase
     end
@@ -98,10 +99,10 @@ module UART
     always_ff @(posedge clk) begin
         if (tx_start) tx_data <= bus_wdata[7:0];
         if (reset_active) baud_div <= RESET_BAUD_DIV;
-        else if (store && offset == 3'd4) baud_div <= bus_wdata;
+        else if (store && offset == 3'd4) baud_div <= bus_wdata[BAUD_W-1:0];
     end
 
-    logic [31:0] tx_count;
+    logic [BAUD_W-1:0] tx_count;
     logic [3:0] tx_bit;
     wire tx_tick = tx_count >= full_limit; // >=: a mid-frame BAUD_DIV drop cannot strand the timer
     always_ff @(posedge clk) begin
@@ -132,7 +133,7 @@ module UART
 
     logic sample;
     logic rx_busy;
-    logic [31:0] rx_count;
+    logic [BAUD_W-1:0] rx_count;
     logic [3:0] rx_bit;
     logic [7:0] rx_shift;
     wire rx_fall = sample && !rx_sync_1;

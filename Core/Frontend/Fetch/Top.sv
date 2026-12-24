@@ -14,7 +14,7 @@ module FetchTop
     // re-requests the same address.
     output logic fetch_request,
     output logic [31:0] fetch_address,
-    // ENABLE_FAST_FETCH: I$ row after fetch_address's, and the I$'s stored
+    // I$ row after fetch_address's, and the I$'s stored
     // {branch, compressed} per halfword.
     output logic [31:0] fetch_row_next,
     input logic [FETCH_WORDS*2-1:0][1:0] fetch_predecode,
@@ -56,10 +56,13 @@ module FetchTop
     output logic serve_valid_reg [ISSUE_WIDTH-1:0],
     output logic serve_c_reg [ISSUE_WIDTH-1:0],
     output logic serve_taken_reg [ISSUE_WIDTH-1:0],
-    output logic serve_branch_reg [ISSUE_WIDTH-1:0],
-    output logic [PHT_INDEX_W-1:0] serve_pht_reg [ISSUE_WIDTH-1:0],
-    output logic [RAS_TARGET_W-1:0] serve_ras_reg [ISSUE_WIDTH-1:0],
-    output logic [RAS_SNAP_W-1:0] serve_snap_reg [ISSUE_WIDTH-1:0],
+    output logic [PREDICT_TAG_W-1:0] serve_pht_reg [ISSUE_WIDTH-1:0],
+    output logic [WINDOW_ID_W-1:0] serve_window_reg [ISSUE_WIDTH-1:0],
+    // RAS state of a lane's fetch window (its BRU check and repair), read by the
+    // window number of the operand-stage packet.
+    input logic [WINDOW_ID_W-1:0] branch_window [TOTAL_LANE_COUNT-1:0],
+    output fetch_pc_t return_target [TOTAL_LANE_COUNT-1:0],
+    output logic [RAS_SNAP_W-1:0] return_snapshot [TOTAL_LANE_COUNT-1:0],
     // RAS repair: {enable, pop, snapshot} with the registered branch redirect.
     input logic [RAS_RESTORE_W-1:0] redirect_ras,
 
@@ -87,10 +90,10 @@ module FetchTop
     fetch_pc_t ras_next_pc [FETCH_WORDS*2:0]; // staging window PC + 2*(i+1)
     logic [31:0] ras_top_row_next;
     fetch_pc_t ras_top; // RAS top for return-kind BTB steers
-    logic [PHT_INDEX_W-1:0] branch_pht_index [FETCH_WORDS*2-1:0];
+    logic [PREDICT_TAG_W-1:0] branch_pht_index [FETCH_WORDS*2-1:0];
+    logic [WINDOW_ID_W-1:0] accept_window, staging_window, prediction_window;
     logic [31:0] req_address;
     logic req_valid;
-    logic req_ready;
     assign fetch_request = req_valid;
     assign fetch_address = req_address;
 
@@ -110,7 +113,6 @@ module FetchTop
         .req_address(req_address),
         .req_row_next(fetch_row_next),
         .req_valid(req_valid),
-        .req_ready(req_ready),
 
         .fetch_data(fetch_data),
         .fetch_predecode(fetch_predecode),
@@ -139,11 +141,9 @@ module FetchTop
         .serve_valid_reg(serve_valid_reg),
         .serve_c_reg(serve_c_reg),
         .serve_taken_reg(serve_taken_reg),
-        .serve_branch_reg(serve_branch_reg),
         .serve_pht_reg(serve_pht_reg),
-        .serve_ras_reg(serve_ras_reg),
-        .serve_snap_reg(serve_snap_reg),
-        .ras_snapshot,
+        .serve_window_reg(serve_window_reg),
+        .accept_window, .staging_window, .prediction_window,
         .ras_commit,
         .early_lookup_pc, .early_lookup_capture, .early_partial_capture, .early_use_partial,
         .ras_stage_transfer, .ras_prediction_valid, .ras_stage_keep,
@@ -158,23 +158,7 @@ module FetchTop
 
     // Direction predictor: GShare, or the static BTFNT per slot. The PHT index
     // is a constant zero without GShare, so its carried bit is removed.
-    if (ENABLE_GSHARE && ENABLE_TAGE && ENABLE_FAST_TAGE) begin : fast_tage_predictor
-        TageFast tage (
-            .clk(clk),
-            .reset(reset),
-            .branch_input(branch_input),
-            .branch_output(raw_output),
-            .branch_pht_index(branch_pht_index),
-            .request_pc(req_address),
-            .lookup_capture(early_lookup_capture),
-            .partial_capture(early_partial_capture),
-            .use_partial(early_use_partial),
-            .train_valid(train_valid),
-            .train_taken(train_taken),
-            .train_age(train_age),
-            .train_pht(train_pht)
-        );
-    end else if (ENABLE_GSHARE && ENABLE_TAGE) begin : tage_predictor
+    if (ENABLE_GSHARE && ENABLE_TAGE) begin : tage_predictor
         Tage tage (
             .clk(clk),
             .reset(reset),
@@ -185,6 +169,7 @@ module FetchTop
             .lookup_capture(early_lookup_capture),
             .partial_capture(early_partial_capture),
             .use_partial(early_use_partial),
+            .accept_window,
             .train_valid(train_valid),
             .train_taken(train_taken),
             .train_age(train_age),
@@ -247,6 +232,24 @@ module FetchTop
             .restore(redirect_ras)
         );
         assign ras_top = top;
+        // Per-window RAS state: the top a return in the window was predicted to
+        // (written as the window leaves staging, where it was predicted), and the
+        // pointer/count before the window's own update (written as it commits).
+        (* ram_style = "distributed" *) fetch_pc_t target_memory [1 << WINDOW_ID_W];
+        (* ram_style = "distributed" *) logic [RAS_SNAP_W-1:0] snapshot_memory [1 << WINDOW_ID_W];
+        always_ff @(posedge clk) begin
+            if (ras_stage_transfer) target_memory[staging_window] <= top;
+            if (ras_commit) snapshot_memory[prediction_window] <= ras_snapshot;
+        end
+        for (genvar l = 0; l < TOTAL_LANE_COUNT; l++) begin : window_read
+            if (l >= 1 && l <= INTEGER_LANE_COUNT && EFFECTIVE_INTEGER_CAPS[l >= 1 && l <= INTEGER_LANE_COUNT ? l-1 : 0][1]) begin : branch_lane
+                assign return_target[l] = target_memory[branch_window[l]];
+                assign return_snapshot[l] = snapshot_memory[branch_window[l]];
+            end else begin : other_lane
+                assign return_target[l] = 'x;
+                assign return_snapshot[l] = 'x;
+            end
+        end
         always_comb begin
             for (int unsigned i = 0; i < FETCH_WORDS*2; i++) begin
                 branch_output[i] = raw_output[i];
@@ -262,6 +265,8 @@ module FetchTop
         assign ras_snapshot = '0;
         assign ras_top = '0;
         assign ras_top_row_next = '0;
+        assign return_target = '{default: 'x};
+        assign return_snapshot = '{default: 'x};
     end
 
 

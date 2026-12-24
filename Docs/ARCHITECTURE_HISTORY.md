@@ -124,6 +124,8 @@ registers use explicit permissive enables: !stall AND (any consumption OR slot
 invalid OR retained-source buffered-write match), independently for rs1 and rs2.
 Their data still comes from fully corrected next-source candidates.
 
+Since 2026-12-22 (last entries below): an empty fetch FIFO hands the committing window straight to serve (ENABLE_FIFO_BYPASS), so the statement above that same-edge pushes are unavailable to refill holds only when the FIFO is not empty. The next I$ row travels with every fetch address candidate, redirects use their own BTB port, and stores leave through a separate D$ port (ENABLE_FAST_FETCH, ENABLE_STORE_PORT).
+
 ## Invariants introduced by timing work
 
 History-specific invariants below describe the reverted experiment, not current RTL.
@@ -4682,3 +4684,165 @@ ENABLE_DIVISOR_SKIP (+0.25% Embench), prefetch policy 2, RAS depth 8, a 16-word 
 ### Next
 
 The largest remaining loss of issue slots on Embench is two memory operations that cannot issue together (7.4% of slots, mostly load + load). That needs a second load port and memory lane, which widens every forwarding mux on the paths that now limit the clock. Not attempted.
+
+## 2026-12-22 - Overnight study: working changes merged into Core/
+
+Reason: the overnight study above raised Embench x Fmax with a smaller design. The changes that paid are now in `Core/` and on by default; the ones that did not are left out. The scratch copy with all of them stays in `Overnight/` (git-ignored).
+
+### Merged
+
+| Parameter (default 1) | Files |
+|---|---|
+| ENABLE_ITERATIVE_DIVIDER | Integer/DividerIterative.sv, IntegerLane.sv |
+| ENABLE_PIPELINED_BUS, MEMORY_OUTSTANDING = 8 | Peripherals/PipelinedCrossbar.sv, SystemTop.sv |
+| ENABLE_STREAM_DCACHE, DCACHE_WAYS = 2 | Peripherals/DCacheStream.sv, SystemTop.sv |
+| ENABLE_STORE_PORT | Memory/LoadStoreUnitSplit.sv, DCacheStream.sv, Backend/Top.sv |
+| ENABLE_STREAM_ICACHE, ENABLE_ICACHE_PREFETCH | Peripherals/ICacheStream.sv, SystemTop.sv |
+| ENABLE_FIFO_BYPASS | Fetch/Queue.sv |
+| ENABLE_FAST_FETCH | Fetch/{Queue,BTB,RAS,Top}.sv, ICacheStream.sv, SerialLane.sv, the Top files, Definitions.sv, DerivedParameters.sv |
+| ENABLE_FAST_TAGE | Fetch/TageFast.sv, Fetch/Top.sv, DerivedParameters.sv (TAGE_META_W) |
+| ENABLE_FORMATTED_LOADS | Memory/MemoryLane.sv |
+
+Without a switch:
+- FENCE.I fix (Queue.sv): `btb_hit` is also cleared on `redirect_fence`. This is the bug described in the previous entry; it is now fixed in `Core/`.
+- IntegerLane.sv: "stage 1 holds an untrapped branch" is a flop loaded with the packet instead of a decode on the redirect path. Same value.
+- MemoryLane.sv: the bypass mux selects among ALU-capable integer lanes only, as IntegerLane does.
+
+Differences from the scratch copy: the store port is derived (`STORE_PORT_ON`) and turns itself off without caches, the streaming D$, direct send or a single memory lane, instead of stopping elaboration. ICACHE_PREFETCH (0/1/2) became ENABLE_ICACHE_PREFETCH; policy 2 is gone.
+
+The previous modules (Divider, ICache, DCache, CachedCrossbar, LoadStoreUnit, Tage) stay for the other switch settings. File lists updated: cpu.tcl, deploy.tcl, the Cmod, Cyclone and ZedBoard scripts, the bench, crv, llm, uart and RISCOF runners. CmodLLM/SystemTop.sv ties off the new CoreTop ports.
+
+`Cmod/Parameters.sv` and the ZedBoard `Parameters.sv` have the new parameters set to 0, so those boards keep the behaviour they were brought up with (plus the FENCE.I fix). The Cmod's DIVIDER_AUTO_PIPE = 3 is not supported by the iterative divider (1, 2 or 4).
+
+### Left out
+
+| Change | Why |
+|---|---|
+| ENABLE_LATE_EXECUTION with LATE_BRANCH, LATE_PAIR, LATE_MUL, LATE_BYPASS, LATE_CHAIN | Up to 2.043 Embench/MHz and 5.573 CoreMark/MHz, but 164-185 MHz against 197-203 without: a net loss in every form. Adds a second consumer of the D$ output, a second branch resolve point and the late results into operand select |
+| ENABLE_LOCAL_LOAD_FORMAT | 194.6 against 203.4 MHz; Vivado retimed the operand registers |
+| ENABLE_DIVISOR_SKIP | +0.25% Embench |
+| Prefetch policy 2 (always the next line) | No gain over prefetching after a miss |
+| Larger TAGE (4x256, 4x512), BTB 256/512 | Lost 12-17 MHz for at most +1.2% Embench and +2.9% CoreMark. Parameters only; defaults unchanged |
+| RAS depth 8, 16-word fetch FIFO | No useful gain. Parameters only; defaults unchanged |
+
+Decode, Issue, ProducerTable, Multiplier and LoadStoreUnit changed only for late execution and are untouched in `Core/`.
+
+### Correction to the previous entry
+
+ENABLE_FAST_TAGE is listed there as "timing only". It is not quite: `Tage.sv` looks one match past an unproven provider, `TageFast.sv` takes the longest match that is not new and unproven. Measured by removing only that switch from the recommended set: Embench 1.961 with it, 1.962 without; CoreMark 5.221 with, 5.227 without. ENABLE_FAST_FETCH was checked the same way and changes no score.
+
+### Invariants
+
+- External memory must answer in request order; with ENABLE_PIPELINED_BUS up to MEMORY_OUTSTANDING requests may be waiting. A memory that takes one at a time holds `mem_req_ready` low.
+- `redirect_row_next`, `ras_top_row_next` and `fetch_row_next` always equal `fetch_row_after` of the address they travel with.
+- The others are in the previous entry; those about late operations do not apply to `Core/`.
+
+### Validation (merged tree)
+
+- All 21 benchmark programs pass and score exactly as the scratch build: Embench 1.961, CoreMark 5.221, Dhrystone 2.075 per MHz (before: 1.642 / 5.003 / 1.657). With every new switch off they score exactly as `Core/` did before.
+- RISCOF: 92 passed, 0 failed.
+- Random programs against Spike, no mismatch: 300 with the defaults, 100 with the Cmod settings, 100 with the ZedBoard settings, 100 with the defaults and ENABLE_CACHES = 0. The board settings were applied as overrides in the simulation harness, with its memory size.
+- The FENCE.I program matches Spike in all four of those configurations.
+- Lint of the default, Cmod and ZedBoard parameter files: no errors, no latches.
+- Not done: hardware, board bitstreams, issue width 1, unrolls other than 2 with the new features on (3 ran with them off), interrupts under random stimulus.
+
+Synthesis of the merged tree (cpu.tcl, high effort, xc7a100t-3, routed, one run each, mem_* ports unconstrained):
+
+| Target | WNS | Fmax | LUTs | FFs | BRAM | DSP | Embench x F | CoreMark x F | Dhrystone x F |
+|---|---|---|---|---|---|---|---|---|---|
+| 5.0 ns | -0.007 | 199.7 | 16998 | 6623 | 7.5 | 0 | 392 | 1043 | 414 |
+| 4.7 ns | -0.342 | 198.3 | 17185 | 6639 | 7.5 | 0 | 389 | 1035 | 411 |
+
+Against the previous `Core/` (191.4 MHz at 5 ns, 18031 LUTs, 8757 FFs), best run each: Embench x F +25%, CoreMark x F +9%, Dhrystone x F +31%. The scratch build's 203.4 MHz at 4.7 ns was not reproduced; the difference is within the 2-3% seen between runs, so about 200 MHz is the figure to use.
+
+## 2026-12-23 - Area and cleanup study (scratch copy, not merged); two bugs found in Core/
+
+Goal: less area, in the hope that it frees frequency, and removal of superseded logic, with IPC held. All RTL is in `Overnight/area/Core` (git-ignored). `Core/` is unchanged.
+
+### Result
+
+cpu.tcl, high effort, xc7a100t-3, routed, one run each, default parameters, mem_* ports unconstrained:
+
+| RTL | Target | WNS | Fmax | LUTs | FFs | BRAM | DSP |
+|---|---|---|---|---|---|---|---|
+| `Core/` (previous entry) | 5.0 ns | -0.007 | 199.7 | 16998 | 6623 | 7.5 | 0 |
+| `Core/` (previous entry) | 4.7 ns | -0.342 | 198.3 | 17185 | 6639 | 7.5 | 0 |
+| Step 1: fetch FIFO banks, window tables | 5.0 ns | -0.340 | 187.3 | 13529 | 5216 | 7.5 | 0 |
+| Step 3: + ALU, divider, traps, counters, Booth multiplier | 5.0 ns | -0.171 | 193.4 | 11900 | 4964 | 7.5 | 0 |
+| Step 5: + leftovers, BTB, UART, shorter multiply step 2, FENCE wait | 5.0 ns | -0.076 | 197.0 | 11683 | 4772 | 7.5 | 0 |
+| Step 5 | 4.7 ns | -0.400 | 196.1 | 11768 | 4795 | 7.5 | 0 |
+| Step 7: + dead signals, registered TAGE table write | 5.0 ns | 0.003 | 200.1 | 11961 | 4804 | 7.5 | 0 |
+| Final (step 8): + registered CSR read | 5.0 ns | -0.021 | 199.2 | 11803 | 4901 | 7.5 | 0 |
+| Final (step 8) | 4.7 ns | -0.364 | 197.5 | 11972 | 4901 | 7.5 | 0 |
+
+LUTs -31%, FFs -26%, frequency unchanged within the 2-3% seen between runs. The smaller core did not get faster: at 4.7 ns twelve unrelated path groups end within 0.03 ns of each other (branch resolve, I$ address, TAGE lookup, ALU bypass, operand forwarding), so no single one sets the limit.
+
+Scores are unchanged: Embench 1.961, CoreMark 5.221, Dhrystone 2.075 per MHz. Steps 1-7 are cycle-identical to `Core/` on all 21 programs. Step 8 moves some by a cycle or two in millions (CSR reads around the timed region).
+
+### Changes
+
+- Queue: the fetch FIFO is FETCH_SLOTS LUT RAM banks (consecutive entries in consecutive banks, one write and one read port each) instead of flops with rotating writes and wide reads. Needs FETCH_SLOTS >= ISSUE_WIDTH and FETCH_FIFO_WORDS >= FETCH_SLOTS.
+- Fetch windows are numbered (WINDOW_ID_W). RAS targets and snapshots and the TAGE lookup sit in tables indexed by that number. An instruction carries the number and a small tag instead of about 38 bits through the FIFO, Decode and the lanes. The BRU lanes read the RAS tables at operand select.
+- TAGE: lookup results are registered before they are written to their table.
+- ALU: one left and one right shifter with the sign fill inside, one less-than shared with the branches, and the JALR target on the ALU adder.
+- Multiplier: radix-4 Booth, rows added in pairs, one 3:2 pass, register, three 3:2 passes, one 64-bit add. Same latency, no DSP.
+- Divider: one output negation. Backend/Top: one trap skid register instead of one per writer; the FENCE busy flags are registered for EXECUTION_UNROLL >= 2.
+- SerialLane: every CSR access waits one cycle in the final slot and its read value is registered (+1 cycle per CSR instruction). Older members of a counter access's group are counted early in that cycle, which replaces the 64-bit minstret view.
+- BTB: valid bits in LUT RAM, cleared by a sweep of BTB_ENTRIES cycles after reset and FENCE/FENCE.I, no hits meanwhile. An invalidate no longer compares the key.
+- UART: BAUD_DIV and the bit counters are 20 bits (were 32). Software-visible: upper bits read zero.
+- Removed: the old Divider, Tage, ICache, DCache and CachedCrossbar (the newer DividerIterative, TageFast, ICacheStream, DCacheStream and PipelinedCrossbar took over those names), the empty QSPI.sv, and the switches ENABLE_FIFO_BYPASS, ENABLE_FAST_FETCH, ENABLE_FAST_TAGE, ENABLE_ITERATIVE_DIVIDER, ENABLE_FORMATTED_LOADS, ENABLE_PIPELINED_BUS, ENABLE_STREAM_ICACHE, ENABLE_STREAM_DCACHE and ENABLE_STORE_PORT, whose behaviour is now fixed on. Also signals nothing read: real_pc, lane operand_stall, lane types, op_age, issue_consumed, serve_branch, result_destination, unused lane-count parameters. About 1450 lines less.
+
+### Bugs found in Core/ (both present in the merged tree, not fixed there)
+
+1. A minstret/minstreth read paired with a younger instruction that traps (for example `csrr` then `ecall`) can return the counter's old value. The read waits one stall cycle, but a trap overrides stall and retires the group early. 59 of 80 directed random programs diverged from Spike. Fix: SerialLane reports result_pending during the wait.
+2. With EXECUTION_UNROLL = 1, a load paired with FENCE/FENCE.I can hang the core: the FENCE hold asserts while the pair is still in the AGU stage, and the stalled load resends itself forever. Fix: at unroll 1 the hold waits for the FENCE to advance. Unrolls 2 and 3 are not affected.
+
+`Overnight/main_two_bug_fixes.patch` holds both fixes against `Core/` (git apply -p0; `--check` passes). `Core/` with the patch in a scratch copy: 60 counter programs, 60 FENCE.I programs at unroll 1 and 40 random programs, no mismatch.
+
+### Invariants
+
+- A live window number is never reused: 2 * FETCH_FIFO_WORDS + 16 numbers cover one window per FIFO instruction plus the stages around it. A window dropped in staging gives its number back, so transferred windows are consecutive and a leading partial's lookup is always the previous number's.
+- A CSR value is valid in the final slot only after the wait cycle; result_pending keeps a younger trap away until then.
+- An older store has raised the LSU's busy flag at least one cycle before a FENCE reaches the final slot when EXECUTION_UNROLL >= 2.
+
+### Validation (scratch copy)
+
+Final RTL:
+- 21 benchmark programs pass. RISCOF: 92 passed, 0 failed.
+- Random programs against Spike, no mismatch: defaults, Cmod-like (uncached, unroll 3, GShare), ENABLE_CACHES = 0, GShare without RAS, no GShare, unroll 1, and a 1 MiB range with and without TAGE.
+- Random minstret/CSR programs and self-modifying code with FENCE.I, each at unrolls 1, 2 and 3 (FENCE.I also without caches); both also with uninitialized state randomized.
+- Interrupts: 72 self-checking programs keep their checksum under timer, software and UART receive interrupts (UART looped back), with caches, without, and at unrolls 1 and 3.
+- Lint: no errors, no latches.
+
+- Fetch shapes: FETCH_FIFO_WORDS 4 and 16, FETCH_WORDS 1 and 4, ISSUE_WIDTH 1, no BTB (30 random programs each).
+
+Multiplier alone: 5 million vectors against a behavioural product.
+
+Not done: hardware, board bitstreams, the ZedBoard's full 256 MiB range.
+
+### If merged
+
+- File lists in Synthesis, Cmod, Cyclone, riscof, sim and the ZedBoard build name the removed files. sim/bench/BenchTop.sv reads SerialLane's removed instret_view.
+- The Cmod and ZedBoard parameter files lose the switches above, so both boards would move from the old caches, bus and divider to the new ones and need a hardware check. The Cmod's DIVIDER_AUTO_PIPE = 3 must become 1, 2 or 4.
+
+## 2026-12-23 - Area and cleanup study merged into Core/
+
+The final RTL of the previous entry is now `Core/` (file for file the same as the scratch copy), including the fixes for both bugs listed there. Its measurements therefore stand for `Core/`: 11803 LUTs, 4901 FFs, 199.2 MHz at the 5.0 ns target, against 16998, 6623 and 199.7 before. Synthesis was not repeated after the merge.
+
+Files removed: DividerIterative.sv, TageFast.sv, ICacheStream.sv, DCacheStream.sv and PipelinedCrossbar.sv, whose contents now live in Divider.sv, Tage.sv, ICache.sv, DCache.sv and CachedCrossbar.sv in place of the older versions, and the empty QSPI.sv.
+
+Outside `Core/`:
+- File lists in Synthesis (cpu.tcl, deploy.tcl), Cmod, Cyclone, the ZedBoard build, riscof and sim no longer name the removed files.
+- The benchmark tops form the retired count from `instret_counter` and `retire_q`.
+- The Cmod and ZedBoard parameter files lose the nine removed switches, which were off there. The Cmod's DIVIDER_AUTO_PIPE went from 3 to 2 (the divider takes 1, 2 or 4). The Cmod stays uncached. The ZedBoard moves to the streaming caches, two D$ ways, the store port and the pipelined bus; its bridge takes one request at a time through `mem_req_ready`.
+- sim/dse/space.py offers divider values 1, 2 and 4.
+
+Tradeoffs and invariants are in the previous entry.
+
+### Validation (merged tree)
+
+- sim/bench/run.sh: 21 programs pass, Dhrystone 2.075, CoreMark 5.221, Embench 1.961 per MHz.
+- riscof/run.sh: 92 passed, 0 failed.
+- Random programs against Spike, no mismatch: 60 with the defaults, 40 with the Cmod parameter file, 40 with the ZedBoard parameter file (address range cut to 1 MiB for the simulator), 40 minstret/CSR programs.
+- Lint without errors or latches: default, Cmod and ZedBoard parameter files, and the CmodLLM copies of SystemTop and Crossbar.
+- Not done: bitstreams, hardware, Quartus. Both boards need a hardware check.

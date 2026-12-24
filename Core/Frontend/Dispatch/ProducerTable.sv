@@ -35,7 +35,6 @@ module ProducerTable
     input logic [4:0] op_rd [ISSUE_WIDTH-1:0],
     input logic [LANE_WIDTH-1:0] op_lane [ISSUE_WIDTH-1:0],
     input logic op_write [ISSUE_WIDTH-1:0],
-    input logic [AGE_WIDTH-1:0] op_age [ISSUE_WIDTH-1:0],
     input DecodeCapability_ op_type [ISSUE_WIDTH-1:0]
 
 );

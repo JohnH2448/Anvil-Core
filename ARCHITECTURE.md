@@ -91,7 +91,7 @@ Simply put, ``prediction_fix_pc`` is either the verified branch target calculate
 | 18 / 256K | 4.505 | 19,922 | 184.8 |
 
 ### Tagged predictor (`ENABLE_TAGE`)
-`ENABLE_TAGE` replaces the GShare table with a small base table plus tagged tables indexed with increasing lengths of global history (6, 18 and 48 branches by default). The longest history whose tag matches decides the direction. Every table is distributed RAM, so the predictor uses no block RAM. Rows and expected tags are formed beside the fetch request, the tables are read and compared in the response cycle, and the staging cycle sees only a registered direction. Data a whole fetch window shares for training waits in a small window table, so an instruction carries 16 bits.
+`ENABLE_TAGE` replaces the GShare table with a small base table plus tagged tables indexed with increasing lengths of global history (6, 18 and 48 branches by default). The longest history whose tag matches decides the direction. Every table is distributed RAM, so the predictor uses no block RAM. Rows and expected tags are formed beside the fetch request, the tables are read and compared in the response cycle, and the staging cycle sees only a registered direction. Data a whole fetch window shares for training waits in a small table indexed by fetch window number, so an instruction carries only the window number and a 3-bit tag.
 
 The table above is from the sweep; the rows below are a separate series with newer compiler flags, a 4 KiB D$ and BTB 128 (10 iterations, one high-effort run each), and are not comparable with it.
 
@@ -104,7 +104,7 @@ The table above is from the sweep; the rows below are a separate series with new
 
 `ENABLE_EARLY_SUBWORD_FORWARD` extends the early word forward to byte and halfword loads, so any D$ hit can feed a waiting instruction in the cycle its response arrives. On Embench-IoT (-O2, Cortex-M4 = 1.00 per MHz) GShare 18 scores 1.283, the tagged 3x256 predictor alone 1.279, and both together 1.326.
 
-`ENABLE_FAST_TAGE` selects `TageFast.sv`, the same tables with a shorter lookup: provider and alternate are derived when a branch trains, and the prediction is the longest match that is not a new, unproven entry. It costs about 0.1% of CoreMark/MHz against `Tage.sv` and shortens the response cycle.
+Provider and alternate are derived when a branch trains, and the prediction is the longest match that is not a new, unproven entry. This costs about 0.1% of CoreMark/MHz against looking one match further, and shortens the response cycle. RAS targets and snapshots sit in tables indexed by the same window number.
 
 ### BTB
 | BTB entries | CoreMark/MHz | Mispredicts | Fmax est (MHz) |
@@ -149,13 +149,13 @@ Floating Point Support Under Construction
 Rationale for single lane
 
 ## Cache Design and Crossbar
-The default caches stream over one external bus that may hold several transactions (`ENABLE_PIPELINED_BUS`, up to `MEMORY_OUTSTANDING`). Responses must return in request order. A memory that takes one request at a time still works by holding `mem_req_ready` low.
+The default caches stream over one external bus that may hold several transactions (up to `MEMORY_OUTSTANDING`). Responses must return in request order. A memory that takes one request at a time still works by holding `mem_req_ready` low.
 
-- **D$ (`DCacheStream.sv`):** write-through, one or two ways. A missed load is answered by the first word back, and hits are served while the rest of the line arrives. A store writes the array only on a hit, so a store miss evicts nothing.
+- **D$ (`DCache.sv`):** write-through, one or two ways. A missed load is answered by the first word back, and hits are served while the rest of the line arrives. A store writes the array only on a hit, so a store miss evicts nothing.
 - **Store port (`LoadStoreUnitSplit.sv`):** stores use the D$ RAM's second port, so a queued store and a direct load go in the same cycle. If both touch the same word, the load is resent.
-- **I$ (`ICacheStream.sv`):** direct-mapped. After a miss the next line is prefetched while hits continue. Valid bits sit in the tag RAM and are cleared by a sweep after reset and FENCE.I.
+- **I$ (`ICache.sv`):** direct-mapped. After a miss the next line is prefetched while hits continue. Valid bits sit in the tag RAM and are cleared by a sweep after reset and FENCE.I.
 
-Each has its own switch, and the simpler `ICache.sv`, `DCache.sv`, `CachedCrossbar.sv` and `LoadStoreUnit.sv` remain for the other setting.
+The store port is chosen automatically for one memory lane with caches and `ENABLE_LSU_DIRECT_SEND`; `LoadStoreUnit.sv` serves every other setting.
 
 ## Atomic Microcode
 Under Construction
@@ -206,7 +206,9 @@ Memory model: the bus never reports errors; it only adds latency, and responses 
 ![IntegerLane](Docs/IntegerLane.png)
 
 ## Multiplier Design
-The current implementation uses a pipelined radix-2 carry-save partial Wallace tree multiplier. Radix-2 refers to the number of operand bits corresponding to a generated partial product. A radix-4 partial product constructor would generate a partial product for every 2 bits, while radix-2 generates a partial product every 1 bit. Carry-save refers to the method by which partial products are reduced to lower carry propagation. A carry-save multiplier uses the identity ``X + Y + Z`` = ``S + C``, where S is ``X ⊕ Y ⊕ X`` and C is the carry vector. Done over every set of 3 partial products, this method reduces the product list in parallel by a factor of 1.5. This allows carry dependencies otherwise evaluated in rippling fashion to be calculated in smaller, parallel batches. A Wallace tree refers to the reptation of a reduction operation (such as carry-save) until the product is the sum of 2 remaining vectors. While similar in concept, this design does not use a full Wallace tree, rather opting for reduction until 4 vectors remain. 
+Since 2026-12-23 `Multiplier.sv` is a radix-4 Booth multiplier in two steps, without DSPs. Step 1 forms 17 rows, adds them in pairs on carry chains, applies one 3:2 pass and registers 6 rows. Step 2 reduces them to 2 with three 3:2 passes and does one 64-bit add. Latency is the same as before and the area is lower. The text and table below describe the earlier radix-2 design.
+
+The earlier implementation used a pipelined radix-2 carry-save partial Wallace tree multiplier. Radix-2 refers to the number of operand bits corresponding to a generated partial product. A radix-4 partial product constructor would generate a partial product for every 2 bits, while radix-2 generates a partial product every 1 bit. Carry-save refers to the method by which partial products are reduced to lower carry propagation. A carry-save multiplier uses the identity ``X + Y + Z`` = ``S + C``, where S is ``X ⊕ Y ⊕ X`` and C is the carry vector. Done over every set of 3 partial products, this method reduces the product list in parallel by a factor of 1.5. This allows carry dependencies otherwise evaluated in rippling fashion to be calculated in smaller, parallel batches. A Wallace tree refers to the reptation of a reduction operation (such as carry-save) until the product is the sum of 2 remaining vectors. While similar in concept, this design does not use a full Wallace tree, rather opting for reduction until 4 vectors remain. 
 
 The final configuration was arrived at empirically through evaluating several parameters and architecture variants. Notably, the additional routing and selection logic associated with radix-4 lost on timing compared to every tested radix-2 configuration. Additionally, the reduction to 2 vectors traditionally used by a Wallace tree lost to a 4-vector reduction. This is likely because FPGAs have quite efficient adders in comparison to general logic. The logic from the extra reduction tree nodes created sufficient routing, congestion, and LUT delay to be greater than the time saved by the reduced carry chain. The final configuration best distributed the critical path over the reduction/product generation stage and the addition stage, closing at 231.4MHz. More or less compression stages distributed critical path less evenly, thus performing worse post synthesis. 
 
@@ -226,7 +228,7 @@ To handle signedness and RISC-V specific writeback needs, 3 compensation vectors
 ## Divider Design
 (needs update, design has now changed)
 
-Since 2026-12-22 the default is `DividerIterative.sv` (`ENABLE_ITERATIVE_DIVIDER`): one digit step reused every cycle, with the leading zero nibbles of the dividend skipped. Only one divide is ever in the iteration region, so the unrolled stages never overlapped work. It needs `DIVIDER_AUTO_PIPE` 1, 2 or 4. The text and table below describe the unrolled `Divider.sv`, used when the switch is off.
+`Divider.sv` reuses one digit step every cycle and skips the leading zero nibbles of the dividend. Only one divide is ever in progress, so unrolled stages never overlapped work. `DIVIDER_AUTO_PIPE` is the quotient bits per cycle: 1, 2 or 4. The text and table below describe the earlier unrolled divider, removed on 2026-12-23.
 
 The divider implementation, kindly one-shotted by GPT-6 Astra, uses an "auto-pipelined" radix-2^x restorative division algorithm with parallel trial subtraction. Radix, similar to the multiplier, specifies the number of operand bits corresponding to a generated division step. Restorative refers to a section of the algorithm where the new remainder (the main chaining dependency) is calculated. A restoring implementation discards a subtraction result if it is negative, retaining the previous shifted remainder, while a non-restoring implementation retains the negative result and compensates for it by adding the divisor during the next iteration instead of subtracting it. 
 

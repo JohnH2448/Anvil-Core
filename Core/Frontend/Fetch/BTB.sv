@@ -51,7 +51,12 @@ module BTB
     end
     localparam int unsigned IDX_W = $clog2(BTB_ENTRIES);
 
-    logic valid [BTB_ENTRIES];
+    // Valid bits are LUT RAM like the rest of the entry, not flops behind an
+    // ENTRIES:1 select: reset and clear walk through them, one a cycle, and no
+    // lookup hits until the walk is done.
+    (* ram_style = "distributed" *) logic valid [BTB_ENTRIES];
+    logic sweeping;
+    logic [IDX_W-1:0] sweep_index;
     // Key = the PC bits above the index (the index bits match by construction,
     // bit 0 is always 0), so the hit compare is TAG_W bits wide.
     localparam int unsigned TAG_LO = IDX_W + 1;
@@ -75,7 +80,7 @@ module BTB
     for (genvar p = 0; p < 2; p++) begin : lookup_port
         logic [IDX_W-1:0] lookup_index;
         assign lookup_index = index_of(lookup_pc[p]);
-        assign hit[p] = valid[lookup_index] && key[lookup_index] == tag_of(lookup_pc[p]);
+        assign hit[p] = !sweeping && valid[lookup_index] && key[lookup_index] == tag_of(lookup_pc[p]);
         assign target[p] = destination[lookup_index];
         assign hit_return[p] = is_return[lookup_index];
         assign slot[p] = taken_slot[lookup_index];
@@ -94,13 +99,18 @@ module BTB
             taken_partial[update_index] <= update_partial;
         end
     end
+    // An invalidate needs no key compare: the window hit this entry when it was
+    // fetched, and dropping one replaced since only costs a hint.
+    wire valid_write = sweeping || write || invalidate;
+    wire [IDX_W-1:0] valid_index = sweeping ? sweep_index : update_index;
     always_ff @(posedge clk) begin
+        if (valid_write) valid[valid_index] <= write && !sweeping;
         if (reset || clear) begin
-            valid <= '{default: 1'b0};
-        end else if (write) begin
-            valid[update_index] <= 1'b1;
-        end else if (invalidate && key[update_index] == tag_of(update_pc)) begin
-            valid[update_index] <= 1'b0;
+            sweeping <= 1'b1;
+            sweep_index <= '0;
+        end else if (sweeping) begin
+            sweep_index <= sweep_index + 1'b1;
+            sweeping <= sweep_index != '1;
         end
     end
 endmodule

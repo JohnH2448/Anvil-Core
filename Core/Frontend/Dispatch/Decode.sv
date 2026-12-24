@@ -34,14 +34,11 @@ module DecodeStage
     input fetch_pc_t serve_pc_reg [ISSUE_WIDTH-1:0],
     input logic serve_c_reg [ISSUE_WIDTH-1:0],
     input logic serve_taken_reg [ISSUE_WIDTH-1:0],
-    input logic [PHT_INDEX_W-1:0] serve_pht_reg [ISSUE_WIDTH-1:0],
-    input logic [RAS_TARGET_W-1:0] serve_ras_reg [ISSUE_WIDTH-1:0],
-    input logic [RAS_SNAP_W-1:0] serve_snap_reg [ISSUE_WIDTH-1:0],
-    input logic serve_branch_reg [ISSUE_WIDTH-1:0],
+    input logic [PREDICT_TAG_W-1:0] serve_pht_reg [ISSUE_WIDTH-1:0],
+    input logic [WINDOW_ID_W-1:0] serve_window_reg [ISSUE_WIDTH-1:0],
 
     // Output to Issue Stage
     output DecoderPacket_ packets_out [ISSUE_WIDTH-1:0],
-    output LaneType_ lane_types_out [ISSUE_WIDTH-1:0],
     output logic packets_valid [ISSUE_WIDTH-1:0],
     output logic group_raw [ISSUE_WIDTH-1:0],
     // Slice bypass: operand comes from the older same-group ALU op (lane 1 ALU).
@@ -122,7 +119,6 @@ module DecodeStage
 
     // Generate Decoders and Produce Packets
     DecoderPacket_ packets [ISSUE_WIDTH-1:0];
-    LaneType_ lane_types [ISSUE_WIDTH-1:0];
     for (genvar i = 0; i < ISSUE_WIDTH; i++) begin : decoders
         DecoderSlice decoder (
             .instruction(serve_data_reg[i]),
@@ -145,10 +141,8 @@ module DecodeStage
             .is_compressed(serve_c_reg[i]),
             .predicted_taken(serve_taken_reg[i]),
             .pht_index(serve_pht_reg[i]),
-            .ras_target(serve_ras_reg[i]),
-            .ras_snap(serve_snap_reg[i]),
-            .packet(packets[i]),
-            .lane_type(lane_types[i])
+            .window(serve_window_reg[i]),
+            .packet(packets[i])
         );
     end
 
@@ -550,7 +544,6 @@ module DecodeStage
     // consumption early, then younger chooses the full-pop outcome at the end.
     typedef struct packed {
         DecoderPacket_ packet;
-        LaneType_ lane;
         logic [2:0] usage_bits;
         logic valid;
         logic [ISSUE_WIDTH-1:0] rs1_match;
@@ -571,12 +564,12 @@ module DecodeStage
                 localparam int RETAINED = ISSUE_WIDTH - empty - consumed;
                 if (destination < RETAINED) begin : keep_source
                     assign occupancy_outcomes[empty] = {
-                        packets_out[destination + consumed], lane_types_out[destination + consumed],
+                        packets_out[destination + consumed],
                         retained_usage[destination + consumed], packets_valid[destination + consumed],
                         next_rs1_match[destination + consumed], next_rs2_match[destination + consumed]};
                 end else begin : refill_source
                     localparam int SOURCE = destination - RETAINED;
-                    assign occupancy_outcomes[empty] = {packets[SOURCE], lane_types[SOURCE],
+                    assign occupancy_outcomes[empty] = {packets[SOURCE],
                         structural_usage[ISSUE_WIDTH + SOURCE], structural_valid[ISSUE_WIDTH + SOURCE],
                         next_rs1_match[ISSUE_WIDTH + SOURCE], next_rs2_match[ISSUE_WIDTH + SOURCE]};
                 end
@@ -594,7 +587,7 @@ module DecodeStage
             // Both issued implies both old slots were valid, hence no retained
             // packet: fresh destination is the full-pop result without occupancy.
             PacketChoice_ full_pop_packet;
-            assign full_pop_packet = {packets[destination], lane_types[destination],
+            assign full_pop_packet = {packets[destination],
                 structural_usage[ISSUE_WIDTH + destination], structural_valid[ISSUE_WIDTH + destination],
                 next_rs1_match[ISSUE_WIDTH + destination], next_rs2_match[ISSUE_WIDTH + destination]};
             assign selected_packet = issue_select_two ? full_pop_packet : early_packet;
@@ -746,7 +739,6 @@ module DecodeStage
                 rs1_buffer_match[destination] <= selected_packet.rs1_match;
                 rs2_buffer_match[destination] <= selected_packet.rs2_match;
                 retained_usage[destination] <= selected_packet.usage_bits;
-                lane_types_out[destination] <= selected_packet.lane;
             end
         end
     end

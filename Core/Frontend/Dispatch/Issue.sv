@@ -13,7 +13,6 @@ module Issuer
 
     // Decoder Popped Outputs
     input DecoderPacket_ packets_out [ISSUE_WIDTH-1:0],
-    input LaneType_ lane_types_out [ISSUE_WIDTH-1:0],
     input logic packets_valid [ISSUE_WIDTH-1:0],
     input logic group_raw [ISSUE_WIDTH-1:0],
     input logic slice_rs1 [ISSUE_WIDTH-1:0], // Slice bypass operands (Decode)
@@ -24,7 +23,6 @@ module Issuer
     input logic [ISSUE_WIDTH-1:0] rs2_buffer_match [ISSUE_WIDTH-1:0],
 
     // Consumption To Frontend
-    output logic [$clog2(ISSUE_WIDTH+1)-1:0] issue_consumed,
     // Unmasked Decode candidate controls; Decode captures only when advancing.
     output logic [$clog2(ISSUE_WIDTH+1)-1:0] issue_select_count,
     output logic issue_select_any,
@@ -59,7 +57,6 @@ module Issuer
     output logic [LANE_WIDTH-1:0] op_lane [ISSUE_WIDTH-1:0],
     output logic op_write [ISSUE_WIDTH-1:0], // Accepted nonzero integer destination write.
     output logic raw_write [ISSUE_WIDTH-1:0],
-    output logic [AGE_WIDTH-1:0] op_age [ISSUE_WIDTH-1:0],
     output DecodeCapability_ op_type [ISSUE_WIDTH-1:0]
 );
 
@@ -91,10 +88,6 @@ module Issuer
             end
         end
     end
-    for (genvar slot = 0; slot < ISSUE_WIDTH; slot++) begin : buffer_age_tag
-        assign op_age[slot] = AGE_WIDTH'(slot);
-    end
-
     typedef struct packed {
         logic [UNROLLED_W-1:0] index;
         logic [LANE_WIDTH-1:0] lane;
@@ -133,17 +126,13 @@ module Issuer
 
     logic [UNROLLED_W-1:0] rs1_index_corrected [ISSUE_WIDTH-1:0];
     logic [LANE_WIDTH-1:0] rs1_lane_corrected [ISSUE_WIDTH-1:0];
-    DecodeCapability_ rs1_capability_corrected [ISSUE_WIDTH-1:0];
     logic [UNROLLED_W-1:0] rs2_index_corrected [ISSUE_WIDTH-1:0];
     logic [LANE_WIDTH-1:0] rs2_lane_corrected [ISSUE_WIDTH-1:0];
-    DecodeCapability_ rs2_capability_corrected [ISSUE_WIDTH-1:0];
     for (genvar slot = 0; slot < ISSUE_WIDTH; slot++) begin : corrected_fields
         assign rs1_index_corrected[slot] = corrected_1[slot].index;
         assign rs1_lane_corrected[slot] = corrected_1[slot].lane;
-        assign rs1_capability_corrected[slot] = corrected_1[slot].capability;
         assign rs2_index_corrected[slot] = corrected_2[slot].index;
         assign rs2_lane_corrected[slot] = corrected_2[slot].lane;
-        assign rs2_capability_corrected[slot] = corrected_2[slot].capability;
     end
 
     // Instructions Valid to Issue
@@ -164,7 +153,6 @@ module Issuer
         for (int unsigned slot = 0; slot < ISSUE_WIDTH; slot++) begin
             issue_select_count += $clog2(ISSUE_WIDTH+1)'(issue_good[slot]);
         end
-        issue_consumed = (reset || redirect_taken || stall) ? '0 : issue_select_count;
     end
 
     // The current lookahead allocator guarantees the contract's mask at widths 1/2.

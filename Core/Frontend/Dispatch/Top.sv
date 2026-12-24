@@ -34,10 +34,8 @@ module DispatchTop
     input logic serve_valid_reg [ISSUE_WIDTH-1:0],
     input logic serve_c_reg [ISSUE_WIDTH-1:0],
     input logic serve_taken_reg [ISSUE_WIDTH-1:0],
-    input logic [PHT_INDEX_W-1:0] serve_pht_reg [ISSUE_WIDTH-1:0],
-    input logic [RAS_TARGET_W-1:0] serve_ras_reg [ISSUE_WIDTH-1:0],
-    input logic [RAS_SNAP_W-1:0] serve_snap_reg [ISSUE_WIDTH-1:0],
-    input logic serve_branch_reg [ISSUE_WIDTH-1:0],
+    input logic [PREDICT_TAG_W-1:0] serve_pht_reg [ISSUE_WIDTH-1:0],
+    input logic [WINDOW_ID_W-1:0] serve_window_reg [ISSUE_WIDTH-1:0],
     output logic [$clog2(ISSUE_WIDTH+1)-1:0] serve_normal_count,
 
     // Issuer outputs to the backend
@@ -51,7 +49,6 @@ module DispatchTop
 );
 
     DecoderPacket_ packets_out [ISSUE_WIDTH-1:0];
-    LaneType_ lane_types_out [ISSUE_WIDTH-1:0];
     logic packets_valid [ISSUE_WIDTH-1:0];
     logic group_raw [ISSUE_WIDTH-1:0];
     logic slice_rs1 [ISSUE_WIDTH-1:0], slice_rs2 [ISSUE_WIDTH-1:0];
@@ -59,7 +56,6 @@ module DispatchTop
     logic operands_ready [ISSUE_WIDTH-1:0];
     logic [ISSUE_WIDTH-1:0] rs1_buffer_match [ISSUE_WIDTH-1:0];
     logic [ISSUE_WIDTH-1:0] rs2_buffer_match [ISSUE_WIDTH-1:0];
-    logic [$clog2(ISSUE_WIDTH+1)-1:0] issue_consumed;
     logic [$clog2(ISSUE_WIDTH+1)-1:0] issue_select_count;
     logic issue_select_any, issue_select_two;
 
@@ -87,7 +83,6 @@ module DispatchTop
     logic [LANE_WIDTH-1:0] op_lane [ISSUE_WIDTH-1:0];
     logic op_write [ISSUE_WIDTH-1:0];
     logic raw_write [ISSUE_WIDTH-1:0];
-    logic [AGE_WIDTH-1:0] op_age [ISSUE_WIDTH-1:0];
     DecodeCapability_ op_type [ISSUE_WIDTH-1:0];
 
     DecodeStage decode_stage (
@@ -117,11 +112,8 @@ module DispatchTop
         .serve_c_reg(serve_c_reg),
         .serve_taken_reg(serve_taken_reg),
         .serve_pht_reg(serve_pht_reg),
-        .serve_ras_reg(serve_ras_reg),
-        .serve_snap_reg(serve_snap_reg),
-        .serve_branch_reg(serve_branch_reg),
+        .serve_window_reg(serve_window_reg),
         .packets_out(packets_out),
-        .lane_types_out(lane_types_out),
         .packets_valid(packets_valid),
         .group_raw(group_raw),
         .slice_rs1(slice_rs1),
@@ -160,7 +152,6 @@ module DispatchTop
         .redirect_taken(redirect_taken),
         .stall(stall),
         .packets_out(packets_out),
-        .lane_types_out(lane_types_out),
         .packets_valid(packets_valid),
         .group_raw(group_raw),
         .slice_rs1(slice_rs1),
@@ -169,7 +160,6 @@ module DispatchTop
         .operands_ready(operands_ready),
         .rs1_buffer_match(rs1_buffer_match),
         .rs2_buffer_match(rs2_buffer_match),
-        .issue_consumed(issue_consumed),
         .issue_select_count(issue_select_count),
         .issue_select_any(issue_select_any),
         .issue_select_two(issue_select_two),
@@ -190,7 +180,6 @@ module DispatchTop
         .op_lane(op_lane),
         .op_write(op_write),
         .raw_write(raw_write),
-        .op_age(op_age),
         .op_type(op_type)
     );
 
@@ -215,7 +204,6 @@ module DispatchTop
         .op_rd(op_rd),
         .op_lane(op_lane),
         .op_write(raw_write),
-        .op_age(op_age),
         .op_type(op_type)
     );
 
